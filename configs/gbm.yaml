@@ -1,0 +1,49 @@
+models:
+  ridge:
+    alpha: 1.0
+  rf:
+    n_estimators: 300
+    max_depth: null
+    min_samples_leaf: 5
+    max_features: 0.5
+  lightgbm:
+    n_estimators: 3000
+    learning_rate: 0.03
+    num_leaves: 63
+    min_child_samples: 40
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+    reg_alpha: 0.001
+    early_stopping_rounds: 100
+  xgboost:
+    n_estimators: 3000
+    learning_rate: 0.03
+    max_depth: 6
+    min_child_weight: 5
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+    gamma: 0.0
+    early_stopping_rounds: 100
+
+hpo:
+  n_trials: 30
+  space:
+    lightgbm:
+      learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+      num_leaves: {type: int, low: 15, high: 255, log: true}
+      min_child_samples: {type: int, low: 10, high: 200, log: true}
+      subsample: {type: float, low: 0.5, high: 1.0}
+      colsample_bytree: {type: float, low: 0.4, high: 1.0}
+      reg_lambda: {type: float, low: 0.001, high: 10.0, log: true}
+      reg_alpha: {type: float, low: 0.001, high: 10.0, log: true}
+    xgboost:
+      learning_rate: {type: float, low: 0.01, high: 0.1, log: true}
+      max_depth: {type: int, low: 3, high: 10}
+      min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+      subsample: {type: float, low: 0.5, high: 1.0}
+      colsample_bytree: {type: float, low: 0.4, high: 1.0}
+      reg_lambda: {type: float, low: 0.001, high: 10.0, log: true}
+      gamma: {type: float, low: 0.0, high: 2.0}

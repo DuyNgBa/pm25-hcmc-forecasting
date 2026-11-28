@@ -8,3 +8,6 @@ tabulate
 scipy
 scikit-learn
 pytest
+lightgbm
+xgboost
+optuna
