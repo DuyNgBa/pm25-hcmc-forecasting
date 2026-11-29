@@ -9,10 +9,10 @@
 
 | Mô hình | Xử lý đầu vào | Early stopping |
 |---|---|---|
-| Ridge | điền 0 + cờ `_isna`, one-hot trạm | — |
+| Ridge | điền 0 + cờ `_isna` | — |
 | Random Forest | như Ridge (bản sklearn cũ không nhận NaN) | — |
-| LightGBM | giữ NaN, `station_code` dạng số | 100 vòng theo MSE trên val |
-| XGBoost | giữ NaN, `station_code` dạng số | 100 vòng theo MSE trên val |
+| LightGBM | giữ NaN | 100 vòng theo MSE trên val |
+| XGBoost | giữ NaN | 100 vòng theo MSE trên val |
 
 Siêu tham số mặc định: `configs/gbm.yaml`.
 

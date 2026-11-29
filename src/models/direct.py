@@ -40,8 +40,9 @@ class DirectForecaster:
         for c in self.na_cols[h]:
             X[f"{c}_isna"] = X[c].isna().astype(float)
         X = X.fillna(0.0)
-        dummies = pd.get_dummies(X.pop("station_code").astype(int), prefix="station", dtype=float)
-        X = pd.concat([X, dummies], axis=1)
+        if "station_code" in X:
+            dummies = pd.get_dummies(X.pop("station_code").astype(int), prefix="station", dtype=float)
+            X = pd.concat([X, dummies], axis=1)
         if fit:
             self.columns[h] = list(X.columns)
         return X.reindex(columns=self.columns[h], fill_value=0.0)
@@ -56,6 +57,9 @@ class DirectForecaster:
                 Xv, yv = val.for_horizon(h)
                 okv = ~np.isnan(yv)
                 kw = self.fit_params(h, self._prepare_X(Xv.loc[okv], h, fit=False), yv[okv])
+            w = getattr(train, "w", None)
+            if w is not None:
+                kw["sample_weight"] = w[ok]
             model = self.make_model(h)
             t0 = time.time()
             model.fit(X_fit, yh[ok], **kw)
@@ -86,7 +90,7 @@ def run_direct(make_model: Callable[[int], object], model_name: str, ablation: s
                linear: bool = False, fit_params: Callable | None = None, horizons=DEFAULT_HORIZONS,
                folds: bool = False, train_frac: float = 1.0, strategy: str = "S0", seed: int | None = None,
                hparams: dict | None = None, write: bool = True, city: str = "hcm",
-               member: str = "Duy Ngô", notes: str = "") -> pd.DataFrame:
+               member: str = "Duy Ngô", notes: str = "", file_name: str | None = None) -> pd.DataFrame:
     cfg = load_config()
     seed = cfg["seed"] if seed is None else seed
     seed_everything(seed)
@@ -108,7 +112,7 @@ def run_direct(make_model: Callable[[int], object], model_name: str, ablation: s
             save_predictions(preds, path_of(cfg, "preds_dir"), run_id, eval_set)
     res = pd.concat(all_rows, ignore_index=True)
     if write:
-        append_results(res, results_file(cfg, model_name))
+        append_results(res, results_file(cfg, file_name or model_name))
     return res
 
 

@@ -51,7 +51,7 @@ def neighbor_columns(k: int = N_NEIGHBORS) -> list[str]:
 
 
 def tabular_feature_columns(ablation: str) -> list[str]:
-    base = pm25_columns() + TIME_COLS + ["station_code"]
+    base = pm25_columns() + TIME_COLS
     if ablation == "a":
         return base
     if ablation == "b":
@@ -87,8 +87,6 @@ def add_row_features(df_s: pd.DataFrame, ablation: str, station_codes: dict | No
     for c in ["hour_sin", "hour_cos", "dow_sin", "dow_cos"]:
         f[c] = d[c].to_numpy()
     f["is_lockdown"] = d["is_lockdown"].fillna(0).to_numpy() if "is_lockdown" in d else np.zeros(len(d))
-    codes = station_codes or {s: i for i, s in enumerate(sorted(d["station_id"].unique()))}
-    f["station_code"] = d["station_id"].map(codes).to_numpy()
     if ablation in ("c", "d"):
         for c in METEO_LAG_COLS:
             _lagged(d, c, METEO_LAGS, f)
@@ -130,12 +128,35 @@ class TabularSet:
     y0_ug: np.ndarray
     ablation: str
     H: int
+    w: np.ndarray | None = None
 
     def __len__(self):
         return len(self.X)
 
     def for_horizon(self, h: int):
         return add_target_time(self.X, self.meta["time_origin"], h), self.y_z[:, h - 1]
+
+
+def with_columns(ts: TabularSet, **cols) -> TabularSet:
+    X = ts.X.copy()
+    for k, v in cols.items():
+        X[k] = v
+    return TabularSet(X=X, meta=ts.meta, y_true_ug=ts.y_true_ug, y_z=ts.y_z, y0_ug=ts.y0_ug,
+                      ablation=ts.ablation, H=ts.H, w=ts.w)
+
+
+def concat_sets(*sets: TabularSet, weights=None) -> TabularSet:
+    cols = list(sets[0].X.columns)
+    for s in sets[1:]:
+        if list(s.X.columns) != cols:
+            raise ValueError("Các tập phải có cùng cột đặc trưng")
+    w = None if weights is None else np.concatenate([np.full(len(s), wi, dtype=float) for s, wi in zip(sets, weights)])
+    return TabularSet(X=pd.concat([s.X for s in sets], ignore_index=True),
+                      meta=pd.concat([s.meta for s in sets], ignore_index=True),
+                      y_true_ug=np.concatenate([s.y_true_ug for s in sets]),
+                      y_z=np.concatenate([s.y_z for s in sets]),
+                      y0_ug=np.concatenate([s.y0_ug for s in sets]),
+                      ablation=sets[0].ablation, H=sets[0].H, w=w)
 
 
 def station_codes(cfg: dict, city: str) -> dict:

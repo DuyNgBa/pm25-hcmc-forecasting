@@ -10,7 +10,6 @@ Mỗi mẫu ứng với một trạm `s` tại gốc thời gian `t`. Mọi đ�
 | Thống kê trượt | Trung bình và độ lệch chuẩn của 3, 6, 12, 24 giờ gần nhất (gồm giờ t) | a, b, c, d |
 | Xu hướng | `pm25_diff_1` = y(t) − y(t−1); `pm25_diff_24` = y(t) − y(t−24) | a, b, c, d |
 | Thời gian tại gốc t | `hour_sin/cos`, `dow_sin/cos`, `is_lockdown` | a, b, c, d |
-| Trạm | `station_code` (mô hình cây dùng số; mô hình tuyến tính chuyển sang one-hot) | a, b, c, d |
 | Thời gian của giờ cần dự báo | `target_hour_sin/cos`, `target_dow_sin/cos`, `target_is_sunday` của t+h (thêm riêng cho từng tầm) | a, b, c, d |
 | Khí tượng gốc HealthyAir | `temp_ha_s`, `rh_ha_s` tại t, t−1, t−3 (để NaN khi thiếu) | b |
 | Khí tượng Open-Meteo | Nhiệt độ, độ ẩm, điểm sương, tốc độ gió, gió u/v, áp suất tại t, t−1, t−3, t−6; mưa giờ t, mưa tích luỹ 6h và 24h; gió trung bình 6 giờ | c, d |

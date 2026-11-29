@@ -15,6 +15,11 @@ from src.utils import ROOT, load_config, seed_everything
 
 MODELS = ("ridge", "rf", "lightgbm", "xgboost")
 TUNABLE = ("lightgbm", "xgboost")
+DISPLAY = {"ridge": "Ridge", "rf": "RandomForest", "lightgbm": "LightGBM", "xgboost": "XGBoost"}
+
+
+def display_name(model: str, use_best: bool = True) -> str:
+    return DISPLAY[model] + ("" if use_best or model not in TUNABLE else "_default")
 
 
 def gbm_config() -> dict:
@@ -29,11 +34,14 @@ def best_path(model: str, ablation: str):
 def load_hparams(model: str, ablation: str, use_best: bool = True, override: dict | None = None):
     hp = dict(gbm_config()["models"][model])
     source = "default"
-    p = best_path(model, ablation)
-    if use_best and p.exists():
-        with open(p, encoding="utf-8") as f:
-            hp.update(yaml.safe_load(f) or {})
-        source = "best"
+    if use_best:
+        for abl, tag in ((ablation, "best"), ("c", "best_c")):
+            p = best_path(model, abl)
+            if p.exists():
+                with open(p, encoding="utf-8") as f:
+                    hp.update(yaml.safe_load(f) or {})
+                source = tag
+                break
     hp.update(override or {})
     return hp, source
 
@@ -163,21 +171,28 @@ def show_val(model: str, ablation: str, use_best: bool = True) -> None:
         index=False, float_format=lambda x: f"{x:.3f}"))
 
 
-def train(model: str, ablation: str = "c", folds: bool = False, use_best: bool = True,
-          write: bool = True) -> pd.DataFrame:
+def train(model: str, ablation: str = "c", folds: bool = False, use_best: bool = True, write: bool = True,
+          seeds=None, train_frac: float = 1.0) -> pd.DataFrame:
     cfg = load_config()
+    seeds = list(seeds or [cfg["seed"]])
     hp, source = load_hparams(model, ablation, use_best)
-    make_model, linear, fp = model_spec(model, hp, cfg["seed"])
+    name = display_name(model, use_best)
     t0 = time.time()
-    res = run_direct(make_model, model, ablation, linear=linear, fit_params=fp, folds=folds, hparams=hp,
-                     write=write, notes=f"hp={source}")
+    parts = []
+    for seed in seeds:
+        make_model, linear, fp = model_spec(model, hp, seed)
+        parts.append(run_direct(make_model, name, ablation, linear=linear, fit_params=fp, folds=folds, hparams=hp,
+                                seed=seed, train_frac=train_frac, write=write, notes=f"hp={source}",
+                                file_name=model))
+    res = pd.concat(parts, ignore_index=True)
     allrow = res[res["station"] == "ALL"]
-    tab = allrow.pivot_table(index="eval_set", columns="horizon", values="MAE")
-    print(f"\n{model} | ablation {ablation} | hp={source} | {time.time() - t0:.1f}s | run_id {res['run_id'].iloc[0]}")
-    print("MAE (µg/m³), station=ALL:")
+    tab = allrow.pivot_table(index="eval_set", columns="horizon", values="MAE", aggfunc="mean")
+    print(f"\n{name} | ablation {ablation} | train_frac {train_frac} | hp={source} | seeds {seeds} | "
+          f"{time.time() - t0:.1f}s")
+    print("MAE (µg/m³), station=ALL" + (", TB qua seed" if len(seeds) > 1 else "") + ":")
     print(tab.round(3).to_string())
     if write:
-        print(f"Đã ghi -> results/{model}.csv và results/preds/{res['run_id'].iloc[0]}__*.parquet")
+        print(f"Đã ghi -> results/{model}.csv")
     return res
 
 
@@ -191,6 +206,8 @@ def main() -> None:
     ap.add_argument("--hpo", action="store_true")
     ap.add_argument("--n-trials", type=int, default=None)
     ap.add_argument("--no-write", action="store_true")
+    ap.add_argument("--seeds", type=int, nargs="+", default=None)
+    ap.add_argument("--train-frac", type=float, default=1.0)
     a = ap.parse_args()
     models = MODELS if a.model == "all" else (a.model,)
     if a.hpo:
@@ -201,7 +218,8 @@ def main() -> None:
         elif a.val:
             show_val(m, a.ablation, use_best=not a.default)
         else:
-            train(m, a.ablation, folds=a.folds, use_best=not a.default, write=not a.no_write)
+            train(m, a.ablation, folds=a.folds, use_best=not a.default, write=not a.no_write, seeds=a.seeds,
+                  train_frac=a.train_frac)
 
 
 if __name__ == "__main__":

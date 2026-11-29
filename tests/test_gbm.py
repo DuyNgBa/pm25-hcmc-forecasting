@@ -77,3 +77,67 @@ def test_each_model_fits_one_per_horizon(model):
     if model in gbm.TUNABLE:
         it = gbm.best_iterations(fc)
         assert set(it) == {1, 6, 24} and all(0 <= v <= 200 for v in it.values())
+
+
+def test_display_names_and_best_c_fallback(tmp_path, monkeypatch):
+    assert gbm.display_name("lightgbm") == "LightGBM"
+    assert gbm.display_name("lightgbm", use_best=False) == "LightGBM_default"
+    assert gbm.display_name("ridge", use_best=False) == "Ridge"
+    monkeypatch.setattr(gbm, "best_path", lambda m, a: tmp_path / f"{m}_{a}.yaml")
+    (tmp_path / "lightgbm_c.yaml").write_text(yaml.safe_dump({"num_leaves": 21}), encoding="utf-8")
+    hp, src = gbm.load_hparams("lightgbm", "a")
+    assert src == "best_c" and hp["num_leaves"] == 21
+
+
+def test_no_station_code_in_common_schema():
+    from src.features.tabular import tabular_feature_columns
+
+    for a in "abcd":
+        assert "station_code" not in tabular_feature_columns(a)
+
+
+def test_concat_with_columns_and_weights_reach_model():
+    from src.features.tabular import TabularSet, concat_sets, with_columns
+
+    def make(n, seed, city):
+        rng = np.random.default_rng(seed)
+        X = pd.DataFrame({"f": rng.normal(size=n)})
+        meta = pd.DataFrame({"city": city, "station_id": "s", "time_origin": pd.date_range("2021-03-01", periods=n,
+                                                                                           freq="h")})
+        y = np.column_stack([X["f"].to_numpy()] * 24)
+        return TabularSet(X=X, meta=meta, y_true_ug=y, y_z=y, y0_ug=y[:, 0], ablation="c", H=24)
+
+    a, b = with_columns(make(30, 0, "beijing"), is_hcm=0.0), with_columns(make(10, 1, "hcm"), is_hcm=1.0)
+    j = concat_sets(a, b, weights=(0.5, 2.0))
+    assert len(j) == 40 and list(j.X.columns) == ["f", "is_hcm"]
+    assert np.allclose(j.w[:30], 0.5) and np.allclose(j.w[30:], 2.0)
+    with pytest.raises(ValueError):
+        concat_sets(a, make(5, 2, "hcm"))
+
+    seen = {}
+
+    class Spy:
+        def fit(self, X, y, sample_weight=None):
+            seen["w"] = sample_weight
+            return self
+
+        def predict(self, X):
+            return np.zeros(len(X))
+
+    DirectForecaster(lambda h: Spy(), (1,)).fit(j)
+    assert seen["w"] is not None and len(seen["w"]) == 40
+
+
+@pytest.mark.skipif(importlib.util.find_spec("lightgbm") is None, reason="chưa cài lightgbm")
+def test_s2_init_model_continues_pretrained_trees():
+    from src.models import transfer
+
+    hp, _ = gbm.load_hparams("lightgbm", "c", use_best=False)
+    hp.update(n_estimators=60, early_stopping_rounds=10, learning_rate=0.1)
+    src, dst = fake_sets(seed=1), fake_sets(seed=2)
+    pre = transfer.pretrain_beijing("lightgbm", hp, 42, src)
+    fc = transfer.continue_on_hcm("lightgbm", hp, 42, pre, dst)
+    for h in (1, 6, 24):
+        assert fc.models[h].booster_.num_trees() > pre.models[h].booster_.num_trees()
+    z = fc.predict_z(dst["val"])
+    assert np.isfinite(z[:, [0, 5, 23]]).all()
