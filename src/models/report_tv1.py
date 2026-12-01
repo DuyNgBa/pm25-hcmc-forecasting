@@ -111,7 +111,7 @@ def rq2(df: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     models = [{"lightgbm": "LightGBM", "ridge": "Ridge", "xgboost": "XGBoost", "rf": "RandomForest"}[m]
               for m in gbm_config()["rq2"]["models"]]
     d = main_rows(df)
-    d = d[d["model"].isin(models)]
+    d = d[d["model"].isin(models) & d["ablation"].isin(list("abcd"))]
     test = seed_mean(d[d["eval_set"] == "test"], ["model", "ablation", "horizon"])
     rf = seed_mean(d[d["eval_set"].isin(FOLDS)], ["model", "ablation", "eval_set", "horizon"])
     roll = rf.groupby(["model", "ablation", "horizon"]).agg(MAE_roll=("MAE", "mean"),
@@ -164,6 +164,31 @@ def rq3(df: pd.DataFrame) -> tuple[pd.DataFrame, str]:
              "\n### Chênh lệch MAE so với S0 cùng lượng dữ liệu (âm = tốt hơn; S1 so với S0 100%)\n",
              (dlt.round(1).astype(str) + "%").to_markdown()]
     return s, "\n".join(lines) + "\n"
+
+
+def oracle_section(df: pd.DataFrame) -> tuple[pd.DataFrame, str]:
+    d = main_rows(df)
+    d = d[d["ablation"].isin(["c", "c_oracle"]) & d["model"].isin(["LightGBM", "Ridge", "XGBoost", "RandomForest"])]
+    if not (d["ablation"] == "c_oracle").any():
+        return pd.DataFrame(), "## G2-21 — Khí tượng thực tại t+h\n\nChưa có kết quả.\n"
+    models = sorted(set(d.loc[d["ablation"] == "c_oracle", "model"]))
+    d = d[d["model"].isin(models)]
+    test = seed_mean(d[d["eval_set"] == "test"], ["model", "ablation", "horizon"])
+    pf = seed_mean(d[d["eval_set"].isin(FOLDS)], ["model", "ablation", "eval_set", "horizon"])
+    roll = pf.groupby(["model", "ablation", "horizon"])["MAE"].mean().rename("MAE_roll").reset_index()
+    t = test.merge(roll, on=["model", "ablation", "horizon"])
+    w = t.pivot_table(index=["model", "horizon"], columns="ablation", values=["MAE", "MAE_roll"])
+    out = pd.DataFrame({
+        "MAE test c": w[("MAE", "c")], "MAE test c_oracle": w[("MAE", "c_oracle")],
+        "đổi (test)": (100 * (w[("MAE", "c_oracle")] / w[("MAE", "c")] - 1)).map("{:+.1f}%".format),
+        "MAE rolling c": w[("MAE_roll", "c")], "MAE rolling c_oracle": w[("MAE_roll", "c_oracle")],
+        "đổi (rolling)": (100 * (w[("MAE_roll", "c_oracle")] / w[("MAE_roll", "c")] - 1)).map("{:+.1f}%".format),
+    }).round(3).reset_index().rename(columns={"horizon": "tầm"})
+    lines = ["## G2-21 — Thiết lập phụ: khí tượng thực tại t+h (giới hạn trên)\n",
+             "c_oracle = c + khí tượng Open-Meteo thật tại giờ được dự báo t+h (nhiệt, ẩm, điểm sương, gió, áp suất, "
+             "mưa) và TB mưa/tốc độ gió trong (t, t+h]. Giả sử có dự báo thời tiết hoàn hảo; không dùng trong "
+             "thiết lập chính. Cùng siêu tham số với c.\n", out.to_markdown(index=False)]
+    return t, "\n".join(lines) + "\n"
 
 
 def _style(ax):
@@ -225,13 +250,17 @@ def main() -> None:
     per_fold, md2 = rq1_rolling(df)
     t2, md3 = rq2(df)
     t3, md4 = rq3(df)
+    t4, md5 = oracle_section(df)
     test.to_csv(OUT / "rq1_test.csv", index=False, float_format="%.4f")
     per_fold.to_csv(OUT / "rq1_rolling_per_fold.csv", index=False, float_format="%.4f")
     t2.to_csv(OUT / "rq2_ablation.csv", index=False, float_format="%.4f")
     t3.to_csv(OUT / "rq3_transfer.csv", index=False, float_format="%.4f")
+    if not t4.empty:
+        t4.to_csv(OUT / "oracle_meteo.csv", index=False, float_format="%.4f")
     head = ["# Kết quả TV1 (Duy Ngô) — Ridge, Random Forest, LightGBM, XGBoost\n",
-            "Sinh tự động bởi `python -m src.models.report_tv1` từ `results/*.csv` (station = ALL).\n"]
-    (OUT / "tv1_results.md").write_text("\n".join(head + [md1, md2, md3, md4]), encoding="utf-8")
+            "Sinh tự động bởi `python -m src.models.report_tv1` từ `results/*.csv` (station = ALL). "
+            "SHAP (G2-22 → G2-24): `reports/tv1/shap_summary.md`.\n"]
+    (OUT / "tv1_results.md").write_text("\n".join(head + [md1, md2, md3, md4, md5]), encoding="utf-8")
     if not per_fold.empty:
         fig_rolling(per_fold, test)
     if not t2.empty:

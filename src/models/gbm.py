@@ -199,7 +199,7 @@ def train(model: str, ablation: str = "c", folds: bool = False, use_best: bool =
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=list(MODELS) + ["all"])
-    ap.add_argument("--ablation", default="c", choices=["a", "b", "c", "d"])
+    ap.add_argument("--ablation", default="c", choices=["a", "b", "c", "d", "c_oracle"])
     ap.add_argument("--folds", action="store_true")
     ap.add_argument("--default", action="store_true")
     ap.add_argument("--val", action="store_true")

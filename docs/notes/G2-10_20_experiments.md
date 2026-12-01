@@ -29,3 +29,8 @@ Chạy toàn bộ: `python -m src.models.run_tv1 --fresh`. Bảng và hình: `re
 - G2-20: S0, S2, S3 với 100% / 50% / 25% train TP.HCM (đoạn liên tục **cuối** của train, `prepare(train_frac=...)`). S1 không phụ thuộc lượng dữ liệu TP.HCM nên chỉ chạy 1 lần.
 - Đặc trưng khí tượng chuẩn hoá theo từng thành phố, PM2.5 theo từng trạm (log1p + z-score), nên hai thành phố cùng thang đo.
 - Không dùng b, d cho RQ3: Bắc Kinh không có cảm biến HealthyAir, và "trạm lân cận" khác nghĩa giữa hai thành phố.
+
+## G2-21 → G2-25
+- **G2-21 (`c_oracle`)**: c + khí tượng Open-Meteo thật tại t+h (`<biến>_fut`) và TB mưa, tốc độ gió trong (t, t+h] (`<biến>_futmean`). LightGBM (3 seed) và Ridge, test + 4 fold, cùng siêu tham số của c. Không dùng trong thiết lập chính.
+- **G2-22 → G2-24 (SHAP)**: TreeSHAP có sẵn trong LightGBM (`pred_contrib=True`), không cần thư viện `shap`. Mô hình LightGBM ablation c, seed 42, tính trên tối đa 5.000 giờ có nhãn thật của test TP.HCM. G2-24 so sánh mô hình train trên TP.HCM với mô hình train trên Bắc Kinh (= S1), giải thích trên cùng dữ liệu test TP.HCM, kèm mô hình Bắc Kinh trên val Bắc Kinh.
+- **G2-25**: mọi lần chạy đều lưu `results/preds/<run_id>__<eval_set>.parquet`. `python -m src.models.run_tv1 --stages preds` kiểm tra định dạng và tập (trạm, gốc t, tầm) so với baseline, rồi ghi danh sách file test vào `results/preds/tv1_test_files.txt` để commit (file `.parquet` bị `.gitignore` chặn nên phải `git add -f`).

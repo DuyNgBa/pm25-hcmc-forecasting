@@ -144,5 +144,5 @@ def demo(ablation: str = "a") -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ablation", default="a", choices=["a", "b", "c", "d"])
+    ap.add_argument("--ablation", default="a", choices=["a", "b", "c", "d", "c_oracle"])
     demo(ap.parse_args().ablation)

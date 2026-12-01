@@ -1,6 +1,6 @@
 # Kết quả TV1 (Duy Ngô) — Ridge, Random Forest, LightGBM, XGBoost
 
-Sinh tự động bởi `python -m src.models.report_tv1` từ `results/*.csv` (station = ALL).
+Sinh tự động bởi `python -m src.models.report_tv1` từ `results/*.csv` (station = ALL). SHAP (G2-22 → G2-24): `reports/tv1/shap_summary.md`.
 
 ## RQ1 — Tập test (03–06/2022), ablation c
 
@@ -211,3 +211,16 @@ S0: chỉ TP.HCM · S1: zero-shot (train Bắc Kinh) · S2: pretrain Bắc Kinh 
 | ('S3', 0.25) | -1.0% | -4.8% | 2.2%   |
 | ('S3', 0.5)  | -0.6% | -0.6% | 0.4%   |
 | ('S3', 1.0)  | -0.3% | -1.3% | 1.2%   |
+
+## G2-21 — Thiết lập phụ: khí tượng thực tại t+h (giới hạn trên)
+
+c_oracle = c + khí tượng Open-Meteo thật tại giờ được dự báo t+h (nhiệt, ẩm, điểm sương, gió, áp suất, mưa) và TB mưa/tốc độ gió trong (t, t+h]. Giả sử có dự báo thời tiết hoàn hảo; không dùng trong thiết lập chính. Cùng siêu tham số với c.
+
+| model    |   tầm |   MAE test c |   MAE test c_oracle | đổi (test)   |   MAE rolling c |   MAE rolling c_oracle | đổi (rolling)   |
+|:---------|------:|-------------:|--------------------:|:-------------|----------------:|-----------------------:|:----------------|
+| LightGBM |     1 |        3.037 |               3.02  | -0.6%        |           3.686 |                  3.674 | -0.3%           |
+| LightGBM |     6 |        6.281 |               5.931 | -5.6%        |           7.458 |                  7.192 | -3.6%           |
+| LightGBM |    24 |        7.037 |               6.439 | -8.5%        |           7.881 |                  7.513 | -4.7%           |
+| Ridge    |     1 |        2.992 |               2.973 | -0.6%        |           3.682 |                  3.677 | -0.1%           |
+| Ridge    |     6 |        6.13  |               5.808 | -5.3%        |           7.4   |                  7.234 | -2.2%           |
+| Ridge    |    24 |        7.024 |               6.496 | -7.5%        |           7.904 |                  7.554 | -4.4%           |

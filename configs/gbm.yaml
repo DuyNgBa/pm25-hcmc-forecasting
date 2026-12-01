@@ -59,3 +59,13 @@ transfer:
   ablation: c
   hcm_share: 0.5
   train_fracs: [1.0, 0.5, 0.25]
+
+oracle:
+  models: [lightgbm, ridge]
+
+shap:
+  model: lightgbm
+  ablation: c
+  seed: 42
+  max_rows: 5000
+  top_k: 15

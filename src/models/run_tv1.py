@@ -3,10 +3,13 @@ from __future__ import annotations
 import argparse
 import time
 
+import pandas as pd
+
 from src.models import gbm, report_tv1, transfer
 from src.utils import ROOT
 
-STAGES = ("rq1", "rq2", "rq3", "report")
+STAGES = ("rq1", "rq2", "rq3", "oracle", "shap", "preds", "report")
+PRED_COLS = ["city", "station_id", "time_origin", "horizon", "y_true", "y_pred", "model", "config"]
 METHOD_FILES = ("ridge", "rf", "lightgbm", "xgboost")
 PRED_PREFIXES = ("ridge_", "rf_", "lightgbm_", "xgboost_", "Ridge_", "RandomForest_", "LightGBM", "XGBoost")
 
@@ -48,6 +51,48 @@ def rq2(seeds) -> None:
             gbm.train(m, a, folds=True, seeds=None if m == "ridge" else seeds)
 
 
+def oracle(seeds) -> None:
+    for m in gbm.gbm_config()["oracle"]["models"]:
+        gbm.train(m, "c_oracle", folds=True, seeds=None if m == "ridge" else seeds)
+
+
+def preds_manifest() -> pd.DataFrame:
+    parts = [pd.read_csv(ROOT / "results" / f"{m}.csv") for m in METHOD_FILES
+             if (ROOT / "results" / f"{m}.csv").exists()]
+    df = pd.concat(parts, ignore_index=True)
+    runs = (df[(df["station"] == "ALL") & (df["eval_set"] == "test")]
+            .drop_duplicates("run_id")[["run_id", "model", "strategy", "ablation", "train_frac", "seed"]])
+    ref_path = next((ROOT / "results" / "preds").glob("persistence_*__test.parquet"), None)
+    ref = None
+    if ref_path is not None:
+        r = pd.read_parquet(ref_path)
+        ref = set(zip(r["station_id"], r["time_origin"], r["horizon"]))
+    rows = []
+    for rec in runs.itertuples(index=False):
+        rel = f"results/preds/{rec.run_id}__test.parquet"
+        p = ROOT / rel
+        info = {"file": rel, "exists": p.exists(), "rows": 0, "format_ok": False, "same_origins_as_baseline": None}
+        if p.exists():
+            d = pd.read_parquet(p)
+            info["rows"] = len(d)
+            info["format_ok"] = (list(d.columns) == PRED_COLS and set(d["horizon"]) == {1, 6, 24}
+                                 and (d["config"] == rec.run_id).all() and (d["model"] == rec.model).all())
+            if ref is not None:
+                info["same_origins_as_baseline"] = set(zip(d["station_id"], d["time_origin"], d["horizon"])) == ref
+        rows.append({**rec._asdict(), **info})
+    man = pd.DataFrame(rows).sort_values(["model", "strategy", "ablation", "train_frac", "seed"])
+    out = ROOT / "results" / "preds"
+    man.to_csv(out / "tv1_manifest.csv", index=False)
+    (out / "tv1_test_files.txt").write_text("\n".join(man.loc[man["exists"], "file"]) + "\n", encoding="utf-8")
+    bad = man[~man["exists"] | ~man["format_ok"] | (man["same_origins_as_baseline"] == False)]
+    size = sum((ROOT / f).stat().st_size for f in man.loc[man["exists"], "file"]) / 1e6
+    print(f"{len(man)} cấu hình, {int(man['exists'].sum())} file dự đoán test ({size:.1f} MB), lỗi: {len(bad)}")
+    if len(bad):
+        print(bad[["file", "exists", "format_ok", "same_origins_as_baseline"]].to_string(index=False))
+    print("Danh sách file -> results/preds/tv1_test_files.txt, bảng -> results/preds/tv1_manifest.csv")
+    return man
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--stages", nargs="+", default=list(STAGES), choices=list(STAGES))
@@ -68,6 +113,14 @@ def main() -> None:
             rq2(seeds)
         elif st == "rq3":
             transfer.run_rq3(seeds=seeds)
+        elif st == "oracle":
+            oracle(seeds)
+        elif st == "shap":
+            from src.models import shap_tv1
+
+            shap_tv1.main([])
+        elif st == "preds":
+            preds_manifest()
         else:
             report_tv1.main()
         print(f"--- {st} xong sau {(time.time() - t) / 60:.1f} phút")

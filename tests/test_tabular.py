@@ -111,3 +111,29 @@ def test_real_tabular_no_leakage_and_common_eval():
     assert len(sets["test"]) == len(ws)
     assert sets["train"].X["pm25_lag_24"].notna().all()
     assert list(sets["train"].X.columns) == list(sets["test"].X.columns)
+
+
+def test_oracle_future_meteo_is_value_at_t_plus_h():
+    from src.features.tabular import FUTURE_COLS, TabularSet, future_columns, future_meteo_rows, tabular_feature_columns
+
+    df = toy()
+    fr = future_meteo_rows(df).set_index(["station_id", "time"])
+    d = df.set_index(["station_id", "time"])
+    t = df["time"].iloc[50]
+    for h in (1, 6, 24):
+        th = t + pd.Timedelta(hours=h)
+        for c in FUTURE_COLS:
+            assert fr.loc[("hcm_02", t), f"{c}_fut{h}"] == d.loc[("hcm_02", th), c]
+        win = d.loc[("hcm_02", t + pd.Timedelta(hours=1)):("hcm_02", th), "precip_s"]
+        assert np.isclose(fr.loc[("hcm_02", t), f"precip_s_futmean{h}"], win.mean())
+    last = df[df["station_id"] == "hcm_01"]["time"].max()
+    assert np.isnan(fr.loc[("hcm_01", last), "temp_s_fut1"])
+    assert tabular_feature_columns("c_oracle") == tabular_feature_columns("c")
+
+    meta = pd.DataFrame({"city": "hcm", "station_id": "hcm_01", "time_origin": df["time"].iloc[:5]})
+    fut = future_meteo_rows(df).iloc[:5].reset_index(drop=True)
+    ts = TabularSet(X=pd.DataFrame({"f": np.arange(5.0)}), meta=meta, y_true_ug=np.zeros((5, 24)),
+                    y_z=np.zeros((5, 24)), y0_ug=np.zeros(5), ablation="c_oracle", H=24, fut=fut)
+    X6, _ = ts.for_horizon(6)
+    assert all(c.replace("_fut6", "_fut").replace("_futmean6", "_futmean") in X6 for c in future_columns(6))
+    assert np.allclose(X6["temp_s_fut"], fut["temp_s_fut6"])
