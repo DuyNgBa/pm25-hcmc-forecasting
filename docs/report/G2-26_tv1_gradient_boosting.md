@@ -114,19 +114,74 @@ Lượng dữ liệu TP.HCM gồm 100%, 50% hoặc 25% train, lấy đoạn liê
 1. **Mô hình chỉ học trên Bắc Kinh (S1) vẫn dùng được cho TP.HCM.** S1 kém S0 (+5% đến +13%), nhưng vẫn tốt hơn persistence ở t+6 và t+24 (7,12 so với 7,93; 7,41 so với 8,06). Ở t+24, S1 còn tốt hơn S0 khi S0 chỉ có 25% dữ liệu (7,41 so với 7,72). Như vậy nhờ chuẩn hoá log + z-score theo trạm, động lực "hình dạng" của PM2.5 có phần chung giữa hai thành phố.
 2. **Train chung (S3) có lợi nhất khi TP.HCM ít dữ liệu**, rõ nhất ở t+6 với 25% dữ liệu (−4,8%). Lợi ích giảm dần khi có nhiều dữ liệu TP.HCM hơn (−0,6% ở 50%, −1,3% ở 100%).
 3. **Pretrain rồi train tiếp (S2) không có lợi với LightGBM.** Với boosting, cây của Bắc Kinh được giữ nguyên, và cây mới chỉ học phần sai số còn lại trên TP.HCM. Mô hình không thể "quên" những gì học sai từ Bắc Kinh như khi fine-tune toàn bộ trọng số ở mạng nơ-ron. Đây là điểm khác biệt cần so sánh với S2 của LSTM/GRU (TV2) và PatchTST (TV3).
-4. **Ở t+24, thêm Bắc Kinh làm kết quả tệ hơn** (S3 +0,4% đến +2,2%). Một giả thuyết là chu kỳ dài hạn khác nhau giữa hai thành phố: Bắc Kinh có mùa sưởi, TP.HCM có mùa mưa. Giả thuyết này chưa được kiểm chứng trực tiếp. Mục 6 (SHAP) so sánh mô hình học trên hai thành phố.
+4. **Ở t+24, thêm Bắc Kinh làm kết quả tệ hơn** (S3 +0,4% đến +2,2%). Một giả thuyết là chu kỳ dài hạn khác nhau giữa hai thành phố: Bắc Kinh có mùa sưởi, TP.HCM có mùa mưa. Giả thuyết này chưa được kiểm chứng trực tiếp. Mục 6.3 (SHAP) ủng hộ giả thuyết này.
 
 ## 5. Thiết lập phụ: khí tượng thực tại t+h (G2-21)
 
-*[Điền sau khi chạy `python -m src.models.run_tv1 --stages oracle report`, lấy từ mục G2-21 trong `reports/tv1/tv1_results.md`.]*
+Thiết lập `c_oracle` lấy ablation c rồi thêm khí tượng Open-Meteo thật tại giờ được dự báo t+h (nhiệt độ, độ ẩm, điểm sương, gió, áp suất, mưa), cùng TB mưa và tốc độ gió trong khoảng (t, t+h]. Thiết lập này giả sử có dự báo thời tiết hoàn hảo, nên là **giới hạn trên** của lợi ích từ dự báo thời tiết. Nó không dùng trong thiết lập chính. Siêu tham số giữ nguyên như c.
 
-Thiết lập `c_oracle` = c + khí tượng Open-Meteo thật tại giờ được dự báo t+h, cùng TB mưa và tốc độ gió trong (t, t+h]. Đây là giới hạn trên khi có dự báo thời tiết hoàn hảo, không dùng trong thiết lập chính.
+**Bảng 4.** MAE (µg/m³) khi dùng khí tượng tương lai thật. LightGBM: TB 3 seed.
+
+| Mô hình | Tầm | Test c | Test c_oracle | Đổi | Rolling c | Rolling c_oracle | Đổi |
+|---|---|---|---|---|---|---|---|
+| LightGBM | t+1 | 3,04 | 3,02 | −0,6% | 3,69 | 3,67 | −0,3% |
+| LightGBM | t+6 | 6,28 | 5,93 | −5,6% | 7,46 | 7,19 | −3,6% |
+| LightGBM | t+24 | 7,04 | **6,44** | **−8,5%** | 7,88 | 7,51 | −4,7% |
+| Ridge | t+1 | 2,99 | 2,97 | −0,6% | 3,68 | 3,68 | −0,1% |
+| Ridge | t+6 | 6,13 | 5,81 | −5,3% | 7,40 | 7,23 | −2,2% |
+| Ridge | t+24 | 7,02 | 6,50 | −7,5% | 7,90 | 7,55 | −4,4% |
+
+**Nhận xét.**
+1. **Lợi ích tăng theo tầm dự báo.** Ở t+1, khí tượng tương lai gần như không giúp (dưới 1%), vì PM2.5 hiện tại đã quyết định gần hết. Ở t+24, MAE giảm 7,5–8,5% trên test và 4,4–4,7% trên rolling. Đây là mức cải thiện lớn nhất trong mọi thí nghiệm của TV1, lớn hơn nhiều so với việc thêm khí tượng quá khứ (ablation c so với a: ≤ 2%).
+2. Kết quả này cho thấy giới hạn của mô hình chính ở tầm xa **không nằm ở mô hình mà ở thông tin**: thời tiết trong 24 giờ tới quyết định một phần đáng kể PM2.5. Trong thực tế, có thể thay khí tượng thật bằng dự báo thời tiết số (ví dụ Open-Meteo Forecast API). Lợi ích thực tế sẽ thấp hơn con số trên, vì dự báo thời tiết có sai số.
+3. **Mô hình cây tận dụng thông tin này tốt hơn Ridge một chút.** Ở t+24, LightGBM giảm 8,5% so với 7,5% của Ridge, và lần đầu vượt Ridge trên test (6,44 so với 6,50). Điều này cho thấy tác động của thời tiết lên PM2.5 có phần phi tuyến, ví dụ hiệu ứng theo ngưỡng của mưa và gió.
 
 ## 6. Giải thích mô hình bằng SHAP (G2-22 → G2-24)
 
-*[Điền sau khi chạy `python -m src.models.run_tv1 --stages shap`, lấy từ `reports/tv1/shap_summary.md` và các hình `reports/tv1/figures/shap_*.png`.]*
+SHAP được tính bằng TreeSHAP có sẵn trong LightGBM (`pred_contrib`), cho mô hình LightGBM ablation c (seed 42), trên 5.000 giờ có nhãn đo thật của tập test TP.HCM. Đơn vị SHAP là thang z của PM2.5. Giá trị dương nghĩa là đặc trưng đẩy dự báo lên.
 
-- Hình: `shap_bar.png`, `shap_beeswarm_h{1,6,24}.png` (G2-22); `shap_dependence.png` (G2-23); `shap_bj_vs_hcm.png` (G2-24).
+### 6.1. Tầm quan trọng toàn cục (G2-22; Hình `shap_bar.png`, `shap_beeswarm_h{1,6,24}.png`)
+
+**Bảng 5.** Tỉ trọng tổng |SHAP| theo nhóm đặc trưng (%).
+
+| Nhóm | t+1 | t+6 | t+24 |
+|---|---|---|---|
+| PM2.5 hiện tại & lag | **66,9** | 15,3 | **23,4** |
+| PM2.5 thống kê trượt | 7,5 | **28,2** | 20,1 |
+| PM2.5 chênh lệch | 6,0 | 4,0 | 1,1 |
+| Thời gian của gốc t | 1,3 | 10,5 | 11,1 |
+| Thời gian của giờ dự báo t+h | 2,7 | 5,6 | 3,8 |
+| Nhiệt độ / độ ẩm / điểm sương | 3,9 | 11,9 | 13,3 |
+| Gió | 7,5 | 16,6 | 17,0 |
+| Áp suất | 2,9 | 5,3 | 6,6 |
+| Mưa | 1,3 | 2,7 | 3,8 |
+
+**Nhận xét.**
+1. **Tầm ngắn chủ yếu dựa vào giá trị hiện tại.** Ở t+1, riêng `pm25_lag_0` có TB |SHAP| = 0,72, gấp hơn 10 lần đặc trưng đứng thứ hai (`pm25_diff_1`, 0,07). Điều này giải thích vì sao persistence đã rất mạnh ở t+1.
+2. **Càng xa, mô hình càng dựa vào mức nền và bối cảnh.** Ở t+6, đặc trưng quan trọng nhất là trung bình 24 giờ (`pm25_roll_mean_24`), không còn là giá trị hiện tại. Mô hình dự báo theo xu hướng "quay về mức trung bình của ngày". Tỉ trọng của khí tượng (nhiệt độ, độ ẩm, gió, áp suất, mưa) tăng từ khoảng 16% ở t+1 lên khoảng 40% ở t+24.
+3. **Các mối liên hệ có ý nghĩa vật lý** (Hình beeswarm t+6): độ ẩm cao làm giảm dự báo, áp suất cao làm tăng dự báo (khí quyển ổn định, ít khuếch tán), giờ gốc t vào ban đêm (`hour_cos` cao) làm tăng dự báo.
+4. **Lưu ý về `is_lockdown`**: đặc trưng này đứng thứ 4 ở t+6 và t+24, dù trên test luôn bằng 0. Mô hình học được rằng giai đoạn giãn cách năm 2021 có PM2.5 thấp, nên khi không giãn cách nó cộng thêm một lượng gần như cố định. Đây là hiệu ứng "mức nền theo giai đoạn", không phải tín hiệu dự báo theo giờ.
+
+### 6.2. Biểu đồ phụ thuộc: gió, mưa, giờ trong ngày (G2-23; Hình `shap_dependence.png`)
+
+- **Giờ trong ngày.** Ở t+1, đóng góp của giờ dự báo có hai đỉnh: khoảng 5–7h (đỉnh lớn nhất lúc 6h, +0,076) và 18h (+0,031). Đáy rơi vào 11–14h (≈ −0,044). Đỉnh buổi sáng xuất hiện sớm hơn một chút so với giờ cao điểm giao thông 7–9h. Lý do là ban đêm và sáng sớm lớp khí quyển sát mặt đất ổn định, bụi tích tụ; khi mặt trời lên, lớp xáo trộn dày lên và pha loãng bụi vào buổi trưa. Ở t+6, mô hình phân biệt rõ ban ngày 10–15h (dự báo thấp) với ban đêm (dự báo cao). Ở t+24, đóng góp của giờ dự báo gần như bằng 0, vì t+24 trùng giờ với t, thông tin này đã có trong đặc trưng giờ của gốc t.
+- **Gió.** Ở t+1 và t+6, gió mạnh làm giảm dự báo (khoảng +0,06 đến +0,09 khi gió yếu, khoảng −0,04 đến −0,06 khi gió mạnh), đúng với cơ chế khuếch tán. Ở t+24, quan hệ **đảo chiều**: gió mạnh tại t lại làm tăng dự báo (đến +0,20). Đây nhiều khả năng là tương quan theo mùa, không phải nhân quả. Ở TP.HCM, gió mạnh đi cùng gió mùa Đông Bắc của mùa khô, cũng là mùa PM2.5 cao. Mô hình dùng gió như một dấu hiệu nhận biết mùa.
+- **Mưa.** Ảnh hưởng nhỏ hơn gió. Ở t+1, mưa 24h nhiều làm giảm nhẹ dự báo (rửa trôi bụi). Ở t+6, sau mưa rất lớn (> 20 mm) dự báo lại tăng (đến +0,18). Một cách giải thích là sau đợt mưa, PM2.5 đang ở mức thấp bất thường và mô hình dự báo nó hồi lên mức bình thường. Vì có ít giờ mưa lớn, các điểm ở cuối đường cong này kém tin cậy.
+- SHAP mô tả **mô hình dùng đặc trưng như thế nào**, không chứng minh quan hệ nhân quả. Các quan hệ ngược trực giác ở trên cần được đọc theo hướng đó.
+
+### 6.3. Mô hình train trên Bắc Kinh so với TP.HCM (G2-24; Hình `shap_bj_vs_hcm.png`)
+
+So sánh mô hình train trên TP.HCM với mô hình train trên Bắc Kinh (chính là mô hình S1 ở RQ3). Cả hai được giải thích trên cùng dữ liệu test TP.HCM. Mô hình Bắc Kinh được giải thích thêm trên val Bắc Kinh để đối chiếu.
+
+| | t+1 | t+6 | t+24 |
+|---|---|---|---|
+| Spearman giữa hai bảng xếp hạng tầm quan trọng | 0,39 | 0,29 | 0,52 |
+| Số đặc trưng chung trong top 10 | 4 | 4 | 4 |
+
+**Nhận xét.**
+1. **Hai mô hình giống nhau ở tầm ngắn, khác nhau ở tầm xa.** Ở t+1, cả hai đều dựa chủ yếu vào PM2.5 hiện tại và lag (64,8–70,3%). Đây là phần động lực chung giữa hai thành phố, giải thích vì sao S1 vẫn dùng được ở RQ3. Ở t+6 và t+24, thứ hạng tầm quan trọng chỉ tương quan yếu (Spearman 0,29–0,52), và chỉ 4/10 đặc trưng hàng đầu trùng nhau.
+2. **Mô hình Bắc Kinh dựa nhiều vào khí tượng hơn.** Gió chiếm 25–27% ở t+6 và t+24, so với 17% ở mô hình TP.HCM. Mô hình TP.HCM dựa nhiều hơn vào mức nền PM2.5 (thống kê trượt 20–28%, so với 7–10%) và vào thời gian (gốc t 10–11%, so với khoảng 5%). Ở Bắc Kinh, các đợt ô nhiễm nặng hình thành và tan đi theo hệ thống thời tiết (gió Bắc, front lạnh). Ở TP.HCM, biến động chủ yếu theo chu kỳ ngày và mức nền theo mùa.
+3. **Lý giải vì sao Bắc Kinh làm hại t+24 ở RQ3.** Khi áp mô hình Bắc Kinh vào TP.HCM ở t+24, nhóm mưa chiếm tới **21%** tổng |SHAP|, gần gấp đôi chính nó trên dữ liệu Bắc Kinh (11,4%) và gấp 5,5 lần mô hình TP.HCM (3,8%). TP.HCM có lượng mưa lớn hơn nhiều so với những gì mô hình Bắc Kinh thấy khi train, nên mô hình phải ngoại suy ra ngoài miền dữ liệu đã học và cho dự báo lệch. Điều này ủng hộ giả thuyết ở Mục 4: quan hệ giữa thời tiết và PM2.5 không chuyển giao tốt giữa hai khí hậu, còn quan hệ giữa PM2.5 quá khứ và tương lai thì chuyển giao được.
 
 ## 7. Hạn chế
 
@@ -134,3 +189,4 @@ Thiết lập `c_oracle` = c + khí tượng Open-Meteo thật tại giờ đư�
 - Mô hình dự báo thấp ở các giờ ô nhiễm cao (Mục 2, ý 5).
 - Mô hình cây chạy đa luồng nên kết quả lệch khoảng 0,01–0,05 µg/m³ giữa các máy. Kết quả chính thức được chạy trên cùng một máy.
 - RQ3 chỉ làm với LightGBM. S2 dùng `init_model`, khác bản chất với fine-tune của mạng nơ-ron.
+- SHAP tính cho 1 seed và trên tập test (03–06/2022). Mức độ quan trọng của khí tượng có thể khác ở mùa khô.

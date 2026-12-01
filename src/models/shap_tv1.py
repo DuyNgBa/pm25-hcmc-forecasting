@@ -277,7 +277,7 @@ def main(argv=None) -> None:
     dep_tab.to_csv(OUT / "shap_dependence.csv", index=False, float_format="%.4f")
 
     gs = shares.pivot_table(index="group", columns=["horizon", "source"], values="share", sort=False) * 100
-    gs.columns = [f"t+{h} | {s}" for h, s in gs.columns]
+    gs.columns = [f"t+{h} · {s}" for h, s in gs.columns]
     lines = ["# SHAP — LightGBM (TV1)\n",
              f"Sinh bởi `python -m src.models.shap_tv1`. Mô hình: LightGBM, ablation c, bộ siêu tham số tốt nhất, "
              f"seed {seed}. SHAP = TreeSHAP của LightGBM (`pred_contrib`), tính trên tối đa {max_rows} giờ "

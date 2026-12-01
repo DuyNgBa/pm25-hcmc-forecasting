@@ -39,7 +39,7 @@ Sinh bởi `python -m src.models.shap_tv1`. Mô hình: LightGBM, ablation c, b�
 
 ## G2-22 — Tỉ trọng theo nhóm đặc trưng (%)
 
-| group                         |   t+1 | TP.HCM → TP.HCM |   t+6 | TP.HCM → TP.HCM |   t+24 | TP.HCM → TP.HCM |
+| group                         |   t+1 · TP.HCM → TP.HCM |   t+6 · TP.HCM → TP.HCM |   t+24 · TP.HCM → TP.HCM |
 |:------------------------------|------------------------:|------------------------:|-------------------------:|
 | PM2.5 hiện tại & lag          |                    66.9 |                    15.3 |                     23.4 |
 | PM2.5 thống kê trượt          |                     7.5 |                    28.2 |                     20.1 |
@@ -193,7 +193,7 @@ Sinh bởi `python -m src.models.shap_tv1`. Mô hình: LightGBM, ablation c, b�
 
 ## G2-24 — Bắc Kinh so với TP.HCM (%)
 
-| group                         |   t+1 | TP.HCM → TP.HCM |   t+1 | Bắc Kinh → TP.HCM |   t+1 | Bắc Kinh → Bắc Kinh |   t+6 | TP.HCM → TP.HCM |   t+6 | Bắc Kinh → TP.HCM |   t+6 | Bắc Kinh → Bắc Kinh |   t+24 | TP.HCM → TP.HCM |   t+24 | Bắc Kinh → TP.HCM |   t+24 | Bắc Kinh → Bắc Kinh |
+| group                         |   t+1 · TP.HCM → TP.HCM |   t+1 · Bắc Kinh → TP.HCM |   t+1 · Bắc Kinh → Bắc Kinh |   t+6 · TP.HCM → TP.HCM |   t+6 · Bắc Kinh → TP.HCM |   t+6 · Bắc Kinh → Bắc Kinh |   t+24 · TP.HCM → TP.HCM |   t+24 · Bắc Kinh → TP.HCM |   t+24 · Bắc Kinh → Bắc Kinh |
 |:------------------------------|------------------------:|--------------------------:|----------------------------:|------------------------:|--------------------------:|----------------------------:|-------------------------:|---------------------------:|-----------------------------:|
 | PM2.5 hiện tại & lag          |                    66.9 |                      64.8 |                        70.3 |                    15.3 |                      30.7 |                        31.6 |                     23.4 |                       18.6 |                         19.8 |
 | PM2.5 thống kê trượt          |                     7.5 |                       6.3 |                         5.5 |                    28.2 |                       7.1 |                         6.6 |                     20.1 |                       10   |                          8.5 |
