@@ -1,0 +1,10 @@
+batch_size: 256
+d_ff: 64
+d_model: 64
+dropout: 0.3563834354749676
+head_dropout: 0.21901085177667373
+lr: 0.0023501192544279088
+n_heads: 4
+n_layers: 2
+patch_len: 8
+stride: 4
