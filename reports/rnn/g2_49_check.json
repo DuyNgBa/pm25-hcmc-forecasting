@@ -1,8 +1,8 @@
 {
-  "checked_at": "2026-11-23T16:00:46",
-  "data_fp": "legacy",
-  "data_version": null,
-  "meteo_model": null,
+  "checked_at": "2026-12-03T15:28:14",
+  "data_fp": "64e5f72caeab",
+  "data_version": "v1.0",
+  "meteo_model": "era5_seamless",
   "groups": [
     "rq1",
     "rolling",
@@ -12,22 +12,20 @@
     "curve",
     "oracle"
   ],
-  "n_runs": 60,
-  "n_expected": 60,
+  "n_runs": 132,
+  "n_expected": 132,
   "n_missing": 0,
-  "n_pred_files": 60,
+  "n_pred_files": 132,
   "devices": {
-    "cpu": 60
+    "cuda": 132
   },
   "truth_checked": true,
   "ok": true,
-  "raw_fp": null,
-  "hcm_fp": null,
-  "beijing_fp": null,
-  "matches_data_lock": false,
-  "data_lock_diff": [
-    "dữ liệu cũ"
-  ],
+  "raw_fp": "4f1e427bc83a",
+  "hcm_fp": "3906d51f94b7",
+  "beijing_fp": "659a5dc667f9",
+  "matches_data_lock": true,
+  "data_lock_diff": [],
   "n_errors": 0,
-  "n_warnings": 1
+  "n_warnings": 0
 }

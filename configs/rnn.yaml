@@ -25,23 +25,33 @@ defaults:
 # Chạy 2 tài khoản Kaggle: tài khoản A ghi best.lstm, tài khoản B ghi best.gru; gộp bằng python -m src.models.rnn_merge.
 best:
   lstm:
-    L: 48
-    hidden: 128
-    layers: 3
-    dropout: 0.392
-    lr: 0.000801
-    batch_size: 512
-    val_MAE: 7.9304
+    L: 24
+    hidden: 64
+    layers: 2
+    dropout: 0.123
+    lr: 0.000657
+    batch_size: 256
+    val_MAE: 7.9009
     n_trials: 30
+    data_version: v1.0
+    data_fp: 64e5f72caeab
+    meteo_model: era5_seamless
+    hpo_fp: f406a22587d1
+    device: cuda
   gru:
     L: 24
     hidden: 64
-    layers: 3
-    dropout: 0.32
-    lr: 0.00099
+    layers: 2
+    dropout: 0.253
+    lr: 0.00249
     batch_size: 256
-    val_MAE: 7.8265
+    val_MAE: 7.7129
     n_trials: 30
+    data_version: v1.0
+    data_fp: 64e5f72caeab
+    meteo_model: era5_seamless
+    hpo_fp: f406a22587d1
+    device: cuda
 
 seeds: [42, 43, 44]          # G2-32: 3 seed cho MỌI nhóm thí nghiệm (rq1, rolling, rq2, seq2seq, rq3, curve, oracle),
                              # giống PatchTST (TV3) và LightGBM (TV1); báo cáo trung bình ± độ lệch chuẩn
