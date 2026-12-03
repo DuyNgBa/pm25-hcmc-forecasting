@@ -128,17 +128,35 @@ def test_hp_for_merges_fixed_then_best():
     assert hp_for(rc, "lstm")["loss"] == "mse_log"
 
 
-def test_config_has_new_keys():
+def _opt_rcfg():
+    """Cấu hình kiểu bản tối ưu (có head_lr_mult, hpo.fixed), dựng từ configs/rnn.yaml hiện tại (cũ hay mới đều được)."""
     rc = load_rnn_config()
-    assert {"weight_decay", "loss", "station_emb"} <= set(rc["defaults"])
-    assert rc["finetune"]["head_lr_mult"] > rc["finetune"]["lr_mult"]
-    assert 12 in rc["hpo"]["space"]["L"] and "weight_decay" in rc["hpo"]["space"]
-    assert set(rc["hpo"]["fixed"]) == {"lstm", "gru"}
+    rc["defaults"] = {**rc["defaults"], "weight_decay": 1e-5, "loss": "mse_log", "station_emb": 0}
+    rc["finetune"] = {**rc["finetune"], "head_lr_mult": 1.0, "head_max_epochs": 100}
+    return rc
+
+
+def test_old_config_reproduces_old_hp():
+    """Cấu hình KHÔNG có khoá mới (bản 9e7cce8) -> hp_for, train_config giống hệt trước khi tối ưu."""
+    rc = load_rnn_config()
+    for k in ("weight_decay", "loss", "station_emb"):
+        rc["defaults"].pop(k, None)
+    rc["finetune"].pop("head_lr_mult", None)
+    rc["finetune"].pop("head_max_epochs", None)
+    (rc.get("hpo") or {}).pop("fixed", None)
+    hp = hp_for(rc, "lstm")
+    assert not {"weight_decay", "loss", "station_emb"} & set(hp)
+    r = Runner.__new__(Runner)
+    r.rcfg, r.verbose = rc, False
+    tc = r.train_config(Spec(cell="lstm", hp=hp))
+    assert tc.loss == "mse_log" and tc.weight_decay == rc["train"]["weight_decay"]
+    ft = rc["finetune"]
+    assert ft.get("head_lr_mult", ft["lr_mult"]) == ft["lr_mult"] and ft.get("head_max_epochs") is None
 
 
 def test_train_config_uses_hp_and_head_epochs():
     r = Runner.__new__(Runner)                     # không dựng dữ liệu
-    r.rcfg, r.verbose = load_rnn_config(), False
+    r.rcfg, r.verbose = _opt_rcfg(), False
     sp = Spec(cell="lstm", hp={"lr": 1e-3, "batch_size": 256, "weight_decay": 3e-4, "loss": "huber_ug"})
     tc = r.train_config(sp)
     assert tc.weight_decay == 3e-4 and tc.loss == "huber_ug" and tc.max_epochs == r.rcfg["train"]["max_epochs"]
@@ -175,7 +193,11 @@ def test_pilot_choose_rule():
 
 def test_pilot_apply_rewrites_only_fixed(tmp_path):
     p = tmp_path / "rnn.yaml"
-    shutil.copy(ROOT / "configs" / "rnn.yaml", p)
+    text = (ROOT / "configs" / "rnn.yaml").read_text(encoding="utf-8")
+    if "\n  fixed:" not in text:                  # cấu hình cũ: thêm khối fixed ở cuối như bản tối ưu
+        text = text.rstrip("\n") + ("\n  fixed:\n    lstm:\n      loss: mse_log\n      station_emb: 0\n"
+                                    "    gru:\n      loss: mse_log\n      station_emb: 0\n")
+    p.write_text(text, encoding="utf-8")
     before = yaml.safe_load(p.read_text(encoding="utf-8"))
     apply_choice({"gru": {"loss": "huber_ug", "station_emb": 4}, "lstm": {"error": "x"}}, p)
     after = yaml.safe_load(p.read_text(encoding="utf-8"))
@@ -184,3 +206,19 @@ def test_pilot_apply_rewrites_only_fixed(tmp_path):
     after["hpo"]["fixed"] = before["hpo"]["fixed"]
     assert after == before                                  # phần còn lại không đổi
     assert "# Cấu hình LSTM / GRU" in p.read_text(encoding="utf-8")   # giữ chú thích
+
+
+def test_merge_takes_best_only_from_source_that_ran_cell(tmp_path):
+    from src.models.rnn_merge import best_for_cells, write_best
+    (tmp_path / "configs").mkdir()
+    shutil.copy(ROOT / "configs" / "rnn.yaml", tmp_path / "configs" / "rnn.yaml")
+    rc = yaml.safe_load((tmp_path / "configs" / "rnn.yaml").read_text(encoding="utf-8"))
+    assert set(best_for_cells(tmp_path, ["gru"])) == {"gru"}              # bỏ best.lstm cũ của nguồn GRU
+    assert best_for_cells(tmp_path, []) == {}
+    new = {"lstm": {**rc["best"]["lstm"], "L": 12}, "gru": rc["best"]["gru"]}
+    write_best(new, tmp_path / "configs" / "rnn.yaml")
+    raw = (tmp_path / "configs" / "rnn.yaml").read_bytes()
+    after = yaml.safe_load(raw.decode("utf-8"))
+    assert after["best"]["lstm"]["L"] == 12 and after["hpo"] == rc["hpo"] and after["seeds"] == rc["seeds"]
+    src_crlf = b"\r\n" in (ROOT / "configs" / "rnn.yaml").read_bytes()
+    assert (b"\r\n" in raw) == src_crlf                                   # giữ kiểu xuống dòng

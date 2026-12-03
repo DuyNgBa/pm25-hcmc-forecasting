@@ -1,0 +1,6 @@
+version,model,MAE_h1,MAE_h6,MAE_h24,MAE_avg24,best_epoch
+v1 không residual,LSTM,4.408,6.495,6.983,6.651,2.0
+v1 không residual,Seq2Seq,3.188,6.34,7.221,6.585,3.667
+v2 residual (dùng cho mọi kết quả),GRU,3.072,6.429,7.149,6.619,2.0
+v2 residual (dùng cho mọi kết quả),LSTM,3.239,7.116,7.815,7.255,5.333
+v2 residual (dùng cho mọi kết quả),Seq2Seq,3.11,6.687,7.582,6.943,3.5

@@ -1,0 +1,31 @@
+{
+  "checked_at": "2026-12-03T17:47:15",
+  "data_fp": "64e5f72caeab",
+  "data_version": "v1.0",
+  "meteo_model": "era5_seamless",
+  "groups": [
+    "rq1",
+    "rolling",
+    "rq2",
+    "seq2seq",
+    "rq3",
+    "curve",
+    "oracle"
+  ],
+  "n_runs": 132,
+  "n_expected": 132,
+  "n_missing": 0,
+  "n_pred_files": 132,
+  "devices": {
+    "cuda": 132
+  },
+  "truth_checked": true,
+  "ok": true,
+  "raw_fp": "4f1e427bc83a",
+  "hcm_fp": "3906d51f94b7",
+  "beijing_fp": "659a5dc667f9",
+  "matches_data_lock": true,
+  "data_lock_diff": [],
+  "n_errors": 0,
+  "n_warnings": 0
+}

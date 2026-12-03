@@ -9,8 +9,9 @@ results/rnn_runs.csv, results/preds/, results/hpo/, configs/rnn.yaml, logs/.
 Việc làm:
   1. Cất results/rnn.csv, results/rnn_runs.csv đang có ở local vào results/archive/before_merge_<thời điểm>/.
   2. Ghép bảng của mọi nguồn (trùng run_id + eval_set thì giữ bản của nguồn sau), chép dự đoán, lịch sử HPO, log.
-  3. Ghi best.<cell> vào configs/rnn.yaml từ nguồn đã tối ưu cell đó (phải có data_fp). Hai nguồn cùng có best của
-     một cell mà khác nhau thì dừng.
+  3. Ghi best.<cell> vào configs/rnn.yaml từ nguồn đã tối ưu cell đó (phải có data_fp). Chỉ lấy best.<cell> từ nguồn
+     có lần chạy của CHÍNH cell đó (configs/rnn.yaml của tài khoản B vẫn chứa best.lstm cũ của repo -> bỏ qua).
+     Hai nguồn cùng chạy một cell mà best khác nhau thì dừng.
   4. Kiểm tra mọi lần chạy cùng một data_fp (khớp data/DATA_LOCK.json nếu có).
 Sau đó chạy:  python -m src.models.rnn_check  và  python -m src.models.rnn_report
 """
@@ -57,13 +58,21 @@ def best_of(root: Path) -> dict:
     return {c: b for c, b in best.items() if b and b.get("data_fp")}      # bỏ best cũ không có data_fp
 
 
-def write_best(best: dict) -> None:
-    path = ROOT / "configs" / "rnn.yaml"
-    text = path.read_text(encoding="utf-8")
+def write_best(best: dict, path: Path | None = None) -> None:
+    path = path or ROOT / "configs" / "rnn.yaml"
+    raw = path.read_bytes().decode("utf-8")
+    crlf = "\r\n" in raw
+    text = raw.replace("\r\n", "\n")
     block = yaml.safe_dump({"best": best}, allow_unicode=True, sort_keys=False).rstrip()
     start = text.index("\nbest:") + 1
     end = text.index("\nseeds:")
-    path.write_text(text[:start] + block + "\n" + text[end:], encoding="utf-8")
+    new = text[:start] + block + "\n" + text[end:]
+    path.write_bytes((new.replace("\n", "\r\n") if crlf else new).encode("utf-8"))
+
+
+def best_for_cells(root: Path, cells) -> dict:
+    """best.<cell> của nguồn, CHỈ với các cell mà nguồn này có lần chạy."""
+    return {c: b for c, b in best_of(root).items() if c in set(cells)}
 
 
 def main():
@@ -82,7 +91,10 @@ def main():
             print(f"[{s}] {len(rr)} lần chạy (cell {cells}), data_fp {sorted(rr.get('data_fp', pd.Series()).astype(str).unique())}")
             runs.append(rr)
             tabs.append(rt)
-            for c, b in best_of(r).items():
+            skipped = sorted(set(best_of(r)) - set(cells))
+            if skipped:
+                print(f"   bỏ qua best.{skipped} trong nguồn này (không có lần chạy của cell đó)")
+            for c, b in best_for_cells(r, cells).items():
                 if c in best and {k: v for k, v in best[c].items() if k != "device"} != \
                         {k: v for k, v in b.items() if k != "device"}:
                     raise SystemExit(f"Hai nguồn có best.{c} khác nhau: {best[c]} / {b}. Chỉ giữ một nguồn đã tối ưu {c}.")
