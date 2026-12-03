@@ -5,14 +5,16 @@
     python -m src.models.rnn_merge a.zip b.zip --dry-run                 # chỉ in sẽ làm gì
 
 Mỗi nguồn (zip hoặc thư mục) là output của notebooks/tridao/rnn_colab_kaggle.ipynb, gồm results/rnn.csv,
-results/rnn_runs.csv, results/preds/, results/hpo/, configs/rnn.yaml, logs/.
+results/runs/rnn_runs.csv (nguồn cũ: results/rnn_runs.csv), results/preds/, results/hpo/, configs/rnn.yaml, logs/.
 Việc làm:
-  1. Cất results/rnn.csv, results/rnn_runs.csv đang có ở local vào results/archive/before_merge_<thời điểm>/.
+  1. Cất results/rnn.csv và nhật ký lần chạy đang có ở local vào results/archive/before_merge_<thời điểm>/.
   2. Ghép bảng của mọi nguồn (trùng run_id + eval_set thì giữ bản của nguồn sau), chép dự đoán, lịch sử HPO, log.
   3. Ghi best.<cell> vào configs/rnn.yaml từ nguồn đã tối ưu cell đó (phải có data_fp). Chỉ lấy best.<cell> từ nguồn
      có lần chạy của CHÍNH cell đó (configs/rnn.yaml của tài khoản B vẫn chứa best.lstm cũ của repo -> bỏ qua).
      Hai nguồn cùng chạy một cell mà best khác nhau thì dừng.
   4. Kiểm tra mọi lần chạy cùng một data_fp (khớp data/DATA_LOCK.json nếu có).
+  5. Ghi nhật ký vào results/runs/rnn_runs.csv và đổi tên Seq2Seq theo cell (src/models/rnn_labels.py), kể cả với
+     nguồn cũ ghi "Seq2Seq".
 Sau đó chạy:  python -m src.models.rnn_check  và  python -m src.models.rnn_report
 """
 from __future__ import annotations
@@ -28,6 +30,7 @@ import pandas as pd
 import yaml
 
 from src.models.provenance import load_lock
+from src.models.rnn_labels import migrate, runs_log_of
 from src.utils import ROOT
 
 RES = ROOT / "results"
@@ -44,9 +47,10 @@ def open_source(src: str, tmp: Path) -> Path:
         p = out
     if not p.is_dir():
         raise SystemExit(f"Không đọc được nguồn {src}")
-    hits = [q.parent.parent for q in p.rglob("results/rnn_runs.csv")]
+    hits = [q.parents[2] for q in p.rglob("results/runs/rnn_runs.csv")]       # nguồn mới
+    hits += [q.parents[1] for q in p.rglob("results/rnn_runs.csv")]           # nguồn cũ
     if not hits:
-        raise SystemExit(f"{src}: không có results/rnn_runs.csv")
+        raise SystemExit(f"{src}: không có results/runs/rnn_runs.csv (hay results/rnn_runs.csv)")
     return hits[0]
 
 
@@ -85,7 +89,7 @@ def main():
         roots = [open_source(s, Path(td)) for s in a.sources]
         tabs, runs, best = [], [], {}
         for s, r in zip(a.sources, roots):
-            rr = pd.read_csv(r / "results" / "rnn_runs.csv")
+            rr = pd.read_csv(runs_log_of(r / "results"))
             rt = pd.read_csv(r / "results" / "rnn.csv") if (r / "results" / "rnn.csv").exists() else pd.DataFrame()
             cells = sorted(rr["cell"].unique()) if "cell" in rr else []
             print(f"[{s}] {len(rr)} lần chạy (cell {cells}), data_fp {sorted(rr.get('data_fp', pd.Series()).astype(str).unique())}")
@@ -123,10 +127,10 @@ def main():
 
         stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
         arch = RES / "archive" / f"before_merge_{stamp}"
-        for f in ("rnn.csv", "rnn_runs.csv"):
-            if (RES / f).exists():
+        for f in (RES / "rnn.csv", RES / "rnn_runs.csv", RES / "runs" / "rnn_runs.csv"):
+            if f.exists():
                 arch.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(RES / f), arch / f)
+                shutil.move(str(f), arch / f.name)
         if arch.exists():
             print(f"Đã cất bảng cũ vào {arch.relative_to(ROOT)}")
         for r, s in zip(roots, a.sources):
@@ -135,10 +139,12 @@ def main():
                     shutil.copytree(r / "results" / sub, RES / sub, dirs_exist_ok=True)
             if (r / "logs").exists():
                 shutil.copytree(r / "logs", ROOT / "logs" / Path(s).stem, dirs_exist_ok=True)
-        runs.to_csv(RES / "rnn_runs.csv", index=False, float_format="%.4f")
+        (RES / "runs").mkdir(parents=True, exist_ok=True)
+        runs.to_csv(RES / "runs" / "rnn_runs.csv", index=False, float_format="%.4f")
         tab.to_csv(RES / "rnn.csv", index=False, float_format="%.4f")   # cùng format với src/eval/results.py
         if best:
             write_best(best)
+        migrate(RES)                                     # nguồn cũ ghi "Seq2Seq" -> Seq2Seq-LSTM / Seq2Seq-GRU
         print("Xong. Tiếp theo:  python -m src.models.rnn_check  rồi  python -m src.models.rnn_report")
 
 

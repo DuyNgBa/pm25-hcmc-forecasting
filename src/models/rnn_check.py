@@ -6,7 +6,7 @@
     python -m src.models.rnn_check --groups rq1 seq2seq # chỉ yêu cầu đủ một số nhóm thí nghiệm
     python -m src.models.rnn_check --truth-anyway       # vẫn đối chiếu y_true với hcm_schema local khi data_fp khác
 
-Đầu vào: results/rnn_runs.csv, results/rnn.csv, results/preds/, results/baselines.csv (+ dự đoán persistence),
+Đầu vào: results/runs/rnn_runs.csv, results/rnn.csv, results/preds/, results/baselines.csv (+ dự đoán persistence),
 configs/rnn.yaml. Đầu ra: reports/rnn/g2_49_check.md và g2_49_check.json; mã thoát 1 nếu có LỖI.
 
 Kiểm tra:
@@ -162,6 +162,8 @@ def main():
     a = ap.parse_args()
     cfg, rcfg, log = load_config(), load_rnn_config(), Log()
 
+    if not RUNS_LOG.exists():
+        raise SystemExit(f"Không có {RUNS_LOG.relative_to(ROOT)}. Bảng theo quy ước cũ? Chạy: python -m src.models.rnn_labels")
     runs_all = runs_with_fp(pd.read_csv(RUNS_LOG))
     local = try_data_provenance(cfg)
     fp = select_fp(runs_all, a.data_fp, local and local["data_fp"])

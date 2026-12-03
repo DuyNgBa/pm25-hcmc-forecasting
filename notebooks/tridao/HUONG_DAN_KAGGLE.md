@@ -83,7 +83,7 @@ chưa push; *"Dữ liệu dựng trên Kaggle KHÁC bản nhóm đã khoá"* →
 
 Sau khi `hpo.fixed` đã được ghi và push: chạy notebook chính như mục 2 (A = `lstm`, B = `gru`). HPO chạy lại với
 vùng tìm mới (L 12/24/48, weight_decay, dropout ≤ 0,5) vì `hpo_fp` đổi; rồi 132 lần chạy. Mỗi lần chạy giờ lưu thêm
-dự đoán **val** (`results/preds/<run_id>__val.parquet`) và cột `val_MAE_h1/h6/h24` trong `rnn_runs.csv`.
+dự đoán **val** (`results/preds/<run_id>__val.parquet`) và cột `val_MAE_h1/h6/h24` trong `results/runs/rnn_runs.csv`.
 Gộp và kiểm tra như mục 3.
 
 **Lưu ý:** từ khi sửa `configs/rnn.yaml` (03/12/2026), `rnn_check` trên bảng cũ sẽ báo siêu tham số khác `best`; đó là

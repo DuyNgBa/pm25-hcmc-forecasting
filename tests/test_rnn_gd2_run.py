@@ -104,7 +104,8 @@ def test_merge_two_accounts(tmp_path, monkeypatch):
     b = _fake_source(tmp_path / "b", "gru")
     monkeypatch.setattr("sys.argv", ["rnn_merge", str(a), str(b)])
     rnn_merge.main()
-    runs = pd.read_csv(repo / "results" / "rnn_runs.csv")
+    assert not (repo / "results" / "rnn_runs.csv").exists()                           # không còn ở chỗ cũ
+    runs = pd.read_csv(repo / "results" / "runs" / "rnn_runs.csv")
     assert set(runs["cell"]) == {"lstm", "gru"} and "OLD" not in set(runs["run_id"])
     assert len(pd.read_csv(repo / "results" / "rnn.csv")) == 4
     assert (repo / "results" / "preds" / "GRU_1__test.parquet").exists()

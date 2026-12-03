@@ -41,7 +41,7 @@ Thiết lập chính (RQ1, LSTM vs GRU, Seq2Seq, RQ3) dùng **(c)**.
 - **Đường cong dữ liệu** (G2-45): giữ 50% hoặc 25% train TP.HCM, lấy **đoạn liên tục cuối** của train (sát val), mô phỏng "trạm mới lắp".
 - **Tập đánh giá chung:** val/test chỉ giữ các gốc t hợp lệ với L = 72. Vì vậy mọi mô hình của nhóm, mọi L và mọi ablation được chấm trên **đúng cùng tập giờ** với persistence.
 
-Số cửa sổ trên `data-v1.0` (ablation c; khớp cột `n_train`, `n_test` trong `results/rnn_runs.csv`):
+Số cửa sổ trên `data-v1.0` (ablation c; khớp cột `n_train`, `n_test` trong `results/runs/rnn_runs.csv`):
 
 | L | Train | Val | Test |
 |---|---|---|---|
@@ -178,7 +178,7 @@ Chỉ áp dụng cho dự báo trực tiếp, ablation (c). Cả hai thành ph�
 
 ## 4. Kết quả
 
-Mọi số trong mục này lấy từ lần chạy chính thức trên GPU (Kaggle, Tesla T4): 132 lần chạy (66 mỗi cell), `data-v1.0`, `data_fp = 64e5f72caeab`, khí tượng `era5_seamless`. Đầu `reports/rnn/summary.md` ghi **"KẾT QUẢ CHÍNH THỨC"**, `rnn_check` (G2-49) **đạt** (mục 4.8). Bảng nằm trong commit `9e7cce8`.
+Mọi số trong mục này lấy từ lần chạy chính thức trên GPU (Kaggle, Tesla T4): 132 lần chạy (66 mỗi cell; dự đoán test/fold của cả 132 lần chạy được commit ở `results/preds/`, nhật ký ở `results/runs/rnn_runs.csv`), `data-v1.0`, `data_fp = 64e5f72caeab`, khí tượng `era5_seamless`. Đầu `reports/rnn/summary.md` ghi **"KẾT QUẢ CHÍNH THỨC"**, `rnn_check` (G2-49) **đạt** (mục 4.8). Bảng nằm trong commit `9e7cce8`.
 
 Quy ước đọc bảng: MAE (µg/m³) trên **test chính 01/03–21/06/2022**, chỉ giờ đo thật, TB ± độ lệch chuẩn qua 3 seed (42/43/44). "Skill" = (MAE persistence − MAE mô hình) / MAE persistence; skill dương nghĩa là tốt hơn persistence. Mọi mô hình được chấm trên đúng cùng tập (trạm, gốc t, tầm) với persistence (cùng `n`), nên chênh lệch trong bảng **không** do khác tập giờ.
 

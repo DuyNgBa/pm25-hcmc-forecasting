@@ -17,11 +17,11 @@ Kết quả:
   results/preds/<run_id>__<eval_set>.parquet   dự đoán theo format chung (G2-49)
   results/preds/<run_id>__val.parquet          dự đoán trên VAL của cùng mô hình (fold k: __fold<k>_val), để chọn
                                      ngưỡng / ensemble trên val mà không chạm tới test
-  results/rnn_runs.csv               nhật ký từng lần chạy: số tham số, thời gian train, epoch tốt nhất, thiết bị,
+  results/runs/rnn_runs.csv          nhật ký từng lần chạy: số tham số, thời gian train, epoch tốt nhất, thiết bị,
                                      MAE trên val (val_MAE_h1/h6/h24)
   checkpoints/                       trọng số tốt nhất (không commit)
 Siêu tham số: configs/rnn.yaml (mục best.<cell> do src/models/hpo_rnn.py ghi, G2-33).
-Đã chạy rồi (cùng run_id + eval_set có trong rnn_runs.csv) thì bỏ qua -> chạy lại lệnh sẽ tiếp tục chỗ dở.
+Đã chạy rồi (cùng run_id + eval_set có trong results/runs/rnn_runs.csv) thì bỏ qua -> chạy lại lệnh sẽ tiếp tục chỗ dở.
 run_id gồm cấu hình + data_version + DẤU VÂN TAY nội dung dữ liệu + cấu hình huấn luyện (src/models/provenance.py),
 nên dữ liệu đổi (kể cả khi quên đổi data_version) thì kết quả, checkpoint pretrain cũ KHÔNG bị dùng lại.
 Mục best trong configs/rnn.yaml phải được tối ưu trên đúng dữ liệu hiện tại, nếu không lệnh dừng
@@ -52,12 +52,12 @@ from src.eval.results import append_results, make_run_id, results_rows, save_pre
 from src.models.rnn import build_model, count_params
 from src.models.provenance import check_best, code_revision, data_provenance, hpo_fingerprint, train_fingerprint
 from src.models.rnn_data import FastWindows, balanced_weights, station_vocab
+from src.models.rnn_labels import RUNS_LOG, id_model, migrate, model_label
 from src.models.train_rnn import TrainConfig, fit, pick_device, predict_z
 from src.utils import ROOT, load_config, path_of, results_file
 
 MEMBER = "Minh Trí"
 HORIZONS = (1, 6, 24)
-RUNS_LOG = ROOT / "results" / "rnn_runs.csv"
 CKPT_DIR = ROOT / "checkpoints" / "rnn"
 
 
@@ -110,7 +110,8 @@ class Spec:
 
     @property
     def model_name(self) -> str:
-        return {"direct": self.cell.upper(), "seq2seq": "Seq2Seq"}[self.arch]
+        """Tên ghi vào kết quả (LSTM, GRU, Seq2Seq-LSTM, Seq2Seq-GRU)."""
+        return model_label(self.arch, self.cell)
 
     @property
     def eval_set(self) -> str:
@@ -129,7 +130,7 @@ class Spec:
 
     def run_id(self, data_key: str, residual: bool = True) -> str:
         """data_key = "<data_version>|<data_fp>|<train_fp>" (Runner.data_key)."""
-        return make_run_id(model=self.model_name, residual=residual, arch=self.arch, cell=self.cell, ablation=self.ablation,
+        return make_run_id(model=id_model(self.arch, self.cell), residual=residual, arch=self.arch, cell=self.cell, ablation=self.ablation,
                            strategy=self.strategy, train_frac=self.train_frac, fold=self.fold, seed=self.seed,
                            hp=self.hp, max_epochs=self.max_epochs, data=data_key)
 
@@ -211,6 +212,7 @@ class Runner:
     def run(self, spec: Spec, force: bool = False) -> pd.DataFrame | None:
         dv = self.cfg["data_version"]
         run_id = spec.run_id(self.data_key)
+        migrate(RUNS_LOG.parent.parent, verbose=False)          # nhật ký cũ ở results/rnn_runs.csv -> results/runs/
         if not force and RUNS_LOG.exists():
             with file_lock(RUNS_LOG):
                 log = pd.read_csv(RUNS_LOG)
@@ -311,6 +313,7 @@ class Runner:
                **{f"RMSE_h{h}": allrow.loc[h, "RMSE"] for h in HORIZONS},
                **avg24(y_true, y_pred), **val_mae}
         if spec.max_epochs is None:
+            RUNS_LOG.parent.mkdir(parents=True, exist_ok=True)
             with file_lock(RUNS_LOG):
                 old = pd.read_csv(RUNS_LOG) if RUNS_LOG.exists() else pd.DataFrame()
                 if len(old):

@@ -1,6 +1,6 @@
 """G2-46, G2-47 (+ bảng RQ1/RQ2/RQ3, đường cong dữ liệu) — Tổng hợp kết quả LSTM / GRU / Seq2Seq.
 
-    python -m src.models.rnn_report                      # đọc results/rnn.csv, rnn_runs.csv, baselines.csv -> reports/rnn/
+    python -m src.models.rnn_report                      # đọc results/rnn.csv, runs/rnn_runs.csv, baselines.csv -> reports/rnn/
     python -m src.models.rnn_report --data-fp <data_fp>  # chọn bộ dữ liệu khi nhật ký có nhiều bộ
 
 CHỈ tổng hợp các lần chạy của MỘT bộ dữ liệu (data_fp, xem src/models/provenance.py), không bao giờ trộn số của dữ
@@ -38,6 +38,7 @@ import json  # noqa: E402
 
 from src.models.provenance import (LEGACY_FP, compare_lock, load_lock, runs_with_fp, select_fp,  # noqa: E402
                                    try_data_provenance)
+from src.models.rnn_labels import RUNS_LOG  # noqa: E402
 from src.utils import ROOT  # noqa: E402
 
 OUT = ROOT / "reports" / "rnn"
@@ -47,7 +48,7 @@ BLUE, ORANGE, AQUA, INK, MUTED, GRID = "#2a78d6", "#eb6834", "#1baf7a", "#0b0b0b
 
 def load(data_fp: str | None = None):
     r = pd.read_csv(ROOT / "results" / "rnn.csv")
-    runs = runs_with_fp(pd.read_csv(ROOT / "results" / "rnn_runs.csv"))
+    runs = runs_with_fp(pd.read_csv(RUNS_LOG))
     base = pd.read_csv(ROOT / "results" / "baselines.csv")
     local = try_data_provenance()
     fp = select_fp(runs, data_fp, local and local["data_fp"])

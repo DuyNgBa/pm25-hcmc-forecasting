@@ -236,7 +236,7 @@ def select_fp(runs: pd.DataFrame, requested: str | None = None, local_fp: str | 
         return local_fp
     if len(fps) == 1:
         return fps[0]
-    raise SystemExit(f"results/rnn_runs.csv có {len(fps)} bộ dữ liệu {fps} và không bộ nào khớp dữ liệu local "
+    raise SystemExit(f"results/runs/rnn_runs.csv có {len(fps)} bộ dữ liệu {fps} và không bộ nào khớp dữ liệu local "
                      f"({local_fp}). Chọn bằng --data-fp.")
 
 

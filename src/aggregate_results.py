@@ -21,7 +21,7 @@ from src.utils import ROOT, load_config  # noqa: E402
 
 REP = ROOT / "reports"
 MODELS = {"Duy Ngô": ["LightGBM", "XGBoost", "RandomForest", "Ridge"],
-          "Minh Trí": ["LSTM", "GRU", "Seq2Seq"], "Bo bo": ["PatchTST"]}
+          "Minh Trí": ["LSTM", "GRU", "Seq2Seq-LSTM", "Seq2Seq-GRU"], "Bo bo": ["PatchTST"]}
 STRATEGY_COLOR = {"S0": "#2a78d6", "S2_full": "#eb6834", "S2_head": "#1baf7a", "S3": "#6250d6", "S2": "#eb6834"}
 
 

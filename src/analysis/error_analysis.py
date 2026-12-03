@@ -43,7 +43,7 @@ SKIP_FILES = {"results_template.csv", "beijing_reference.csv", "baselines.csv"}
 
 # Màu theo MÔ HÌNH (cố định, không theo thứ hạng). Đã kiểm tra bằng validate_palette.js (CVD ΔE ≥ 11,8).
 MODEL_COLOR = {"LSTM": "#257de0", "GRU": "#f47230", "PatchTST": "#00b894", "LightGBM": "#f2a600",
-               "Seq2Seq": "#ee7fac", "XGBoost": "#6a4ce2", "RandomForest": "#008a17", "Ridge": "#9b9b9b"}
+               "Seq2Seq-LSTM": "#ee7fac", "Seq2Seq-GRU": "#b5446e", "XGBoost": "#6a4ce2", "RandomForest": "#008a17", "Ridge": "#9b9b9b"}
 PERSIST_COLOR = "#7a7a7a"
 INK, MUTED, GRID = "#191919", "#666666", "#e6e5e1"
 AREA_VI = {"urban_background": "Nền đô thị (hcm_01)", "traffic": "Giao thông (hcm_02, hcm_05)",
