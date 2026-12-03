@@ -15,7 +15,10 @@ Kết quả:
   results/rnn.csv                    một dòng = mô hình × cấu hình × tầm (1/6/24) × trạm/ALL × eval_set × seed
                                      (src/eval/results.py: results_rows + append_results — hàm CHUNG của nhóm)
   results/preds/<run_id>__<eval_set>.parquet   dự đoán theo format chung (G2-49)
-  results/rnn_runs.csv               nhật ký từng lần chạy: số tham số, thời gian train, epoch tốt nhất, thiết bị
+  results/preds/<run_id>__val.parquet          dự đoán trên VAL của cùng mô hình (fold k: __fold<k>_val), để chọn
+                                     ngưỡng / ensemble trên val mà không chạm tới test
+  results/rnn_runs.csv               nhật ký từng lần chạy: số tham số, thời gian train, epoch tốt nhất, thiết bị,
+                                     MAE trên val (val_MAE_h1/h6/h24)
   checkpoints/                       trọng số tốt nhất (không commit)
 Siêu tham số: configs/rnn.yaml (mục best.<cell> do src/models/hpo_rnn.py ghi, G2-33).
 Đã chạy rồi (cùng run_id + eval_set có trong rnn_runs.csv) thì bỏ qua -> chạy lại lệnh sẽ tiếp tục chỗ dở.
@@ -48,7 +51,7 @@ from src.eval.metrics import wide_to_long
 from src.eval.results import append_results, make_run_id, results_rows, save_predictions
 from src.models.rnn import build_model, count_params
 from src.models.provenance import check_best, code_revision, data_provenance, hpo_fingerprint, train_fingerprint
-from src.models.rnn_data import FastWindows, balanced_weights
+from src.models.rnn_data import FastWindows, balanced_weights, station_vocab
 from src.models.train_rnn import TrainConfig, fit, pick_device, predict_z
 from src.utils import ROOT, load_config, path_of, results_file
 
@@ -84,7 +87,10 @@ def load_rnn_config(path=ROOT / "configs" / "rnn.yaml") -> dict:
 
 
 def hp_for(rcfg: dict, cell: str) -> dict:
+    """defaults <- hpo.fixed.<cell> (loss, embedding trạm do rnn_pilot chọn) <- best.<cell> (Optuna)."""
     hp = dict(rcfg["defaults"])
+    fixed = ((rcfg.get("hpo") or {}).get("fixed") or {}).get(cell) or {}
+    hp.update({k: v for k, v in fixed.items() if k in hp})
     best = (rcfg.get("best") or {}).get(cell) or {}
     hp.update({k: v for k, v in best.items() if k in hp})   # bỏ val_MAE, n_trials
     return hp
@@ -140,10 +146,12 @@ class Runner:
         self.data_key = f"{self.cfg['data_version']}|{self.prov['data_fp']}|{self.train_fp}"
         self.code_rev = code_revision()
         self.target = self.rcfg.get("target_mask", "all")     # "real": loss/early stopping chỉ trên giờ đo thật
+        self.vocab = station_vocab(self.cfg)
 
-    def fw(self, wsets, const=None) -> FastWindows:
-        """FastWindows theo chính sách nhãn của configs/rnn.yaml (target_mask)."""
-        return FastWindows(wsets, const, target=self.target)
+    def fw(self, wsets, const=None, params=None) -> FastWindows:
+        """FastWindows theo chính sách nhãn của configs/rnn.yaml (target_mask), kèm chỉ số trạm (embedding) và
+        tham số chuẩn hoá (loss huber_ug). params: mỗi WindowSet một Prepared.params (cùng thứ tự)."""
+        return FastWindows(wsets, const, target=self.target, vocab=self.vocab, params=params)
 
     # ---------------- dữ liệu ----------------
     def prep(self, city="hcm", fold=None, frac=1.0, neighbors=False):
@@ -158,27 +166,36 @@ class Runner:
         kw = {"future_cols": METEO_S} if spec.oracle else {}
         return P, P.windows(split, spec.feats(), L=spec.L, H=self.cfg["windows"]["horizon_max"], **kw)
 
-    def train_config(self, spec: Spec, phase: str = "train", lr_mult: float = 1.0) -> TrainConfig:
+    def train_config(self, spec: Spec, phase: str = "train", lr_mult: float = 1.0,
+                     max_epochs: int | None = None) -> TrainConfig:
+        """Cấu hình train của một pha. weight_decay / loss lấy từ siêu tham số (hp) nếu có, nếu không từ mục pha."""
         t = dict(self.rcfg[phase])
+        if max_epochs:
+            t["max_epochs"] = max_epochs
         if spec.max_epochs:
             t["max_epochs"] = spec.max_epochs
-        return TrainConfig(lr=spec.hp["lr"] * lr_mult, batch_size=int(spec.hp["batch_size"]),
-                           verbose=self.verbose, **t)
+        hp = spec.hp
+        if "weight_decay" in hp:
+            t["weight_decay"] = float(hp["weight_decay"])
+        return TrainConfig(lr=hp["lr"] * lr_mult, batch_size=int(hp["batch_size"]), verbose=self.verbose,
+                           loss=str(hp.get("loss", "mse_log")), huber_delta=float(hp.get("huber_delta", 5.0)), **t)
 
     def new_model(self, spec: Spec, n_features: int, fut_dim: int = 0):
         hp = spec.hp
+        emb = int(hp.get("station_emb", 0) or 0)
         return build_model(spec.arch, n_features, self.cfg["windows"]["horizon_max"], spec.cell,
                            int(hp["hidden"]), int(hp["layers"]), float(hp["dropout"]), fut_dim,
-                           residual=bool(self.rcfg.get("residual", True)))
+                           residual=bool(self.rcfg.get("residual", True)),
+                           n_stations=len(self.vocab) if emb else 0, emb_dim=emb)
 
     # ---------------- tiền huấn luyện Bắc Kinh (dùng lại giữa S1, S2, đường cong dữ liệu) ----------------
     def pretrained(self, spec: Spec):
         base = Spec(arch=spec.arch, cell=spec.cell, ablation="c", strategy="pretrain", seed=spec.seed,
                     hp=spec.hp, max_epochs=spec.max_epochs)
         path = CKPT_DIR / f"pretrain_beijing_{base.run_id(self.data_key)}.pt"
-        _, ws_tr = self.windows(base, "beijing", "train")
+        Pb, ws_tr = self.windows(base, "beijing", "train")
         _, ws_va = self.windows(base, "beijing", "val")
-        fw_tr, fw_va = self.fw([ws_tr]), self.fw([ws_va])
+        fw_tr, fw_va = self.fw([ws_tr], params=[Pb.params]), self.fw([ws_va], params=[Pb.params])
         model = self.new_model(base, fw_tr.n_features).to(self.device)
         if path.exists():
             ck = torch.load(path, map_location=self.device)
@@ -207,32 +224,36 @@ class Runner:
         _, ws_va = self.windows(spec, "hcm", "val")
         _, ws_te = self.windows(spec, "hcm", "test")
         const = [1.0] if spec.strategy == "S3" else None
-        fw_va, fw_te = self.fw([ws_va], const), self.fw([ws_te], const)
+        fw_va, fw_te = self.fw([ws_va], const, [P.params]), self.fw([ws_te], const, [P.params])
         ckpt = CKPT_DIR / f"{run_id}__{spec.eval_set}.pt"
         info, trainable = {}, None
-        ft_mult = self.rcfg["finetune"]["lr_mult"]
+        ft = self.rcfg["finetune"]
 
         if spec.strategy == "S0":
-            fw_tr = self.fw([ws_tr])
+            fw_tr = self.fw([ws_tr], params=[P.params])
             model = self.new_model(spec, fw_tr.n_features, fw_tr.fut_dim)
             info = fit(model, fw_tr, fw_va, self.train_config(spec), self.device, ckpt, seed=spec.seed)
         elif spec.strategy in ("S1", "S2_full", "S2_head"):
             model, pre = self.pretrained(spec)
             info = {"pretrain_epochs": pre.get("epochs_run"), "pretrain_sec": pre.get("train_sec")}
             if spec.strategy != "S1":
-                fw_tr = self.fw([ws_tr])
+                fw_tr = self.fw([ws_tr], params=[P.params])
                 model = copy.deepcopy(model)
                 if spec.strategy == "S2_head":          # đóng băng encoder, chỉ train lớp cuối
                     for p in model.encoder.parameters():
                         p.requires_grad_(False)
                     trainable = model.head_parameters()
-                ft = fit(model, fw_tr, fw_va, self.train_config(spec, "train", ft_mult), self.device, ckpt,
-                         seed=spec.seed, params=trainable)
-                info.update(ft)
+                    # lr / số epoch RIÊNG cho head-only (03/12/2026: lr × 0,3 làm LSTM chưa hội tụ sau 60 epoch)
+                    tc = self.train_config(spec, "train", ft.get("head_lr_mult", ft["lr_mult"]),
+                                           max_epochs=ft.get("head_max_epochs"))
+                else:
+                    tc = self.train_config(spec, "train", ft["lr_mult"])
+                res = fit(model, fw_tr, fw_va, tc, self.device, ckpt, seed=spec.seed, params=trainable)
+                info.update(res)
         elif spec.strategy == "S3":
             base = Spec(**{**asdict(spec), "strategy": "pretrain", "ablation": "c", "train_frac": 1.0, "fold": None})
-            _, bj_tr = self.windows(base, "beijing", "train")
-            fw_tr = self.fw([bj_tr, ws_tr], const=[0.0, 1.0])
+            Pb, bj_tr = self.windows(base, "beijing", "train")
+            fw_tr = self.fw([bj_tr, ws_tr], const=[0.0, 1.0], params=[Pb.params, P.params])
             share = self.rcfg["s3"]["hcm_share"]
             w = balanced_weights(fw_tr, [1 - share, share])
             model = self.new_model(spec, fw_tr.n_features)
@@ -253,6 +274,15 @@ class Runner:
                  f"dropout={spec.hp['dropout']}; lr={spec.hp['lr']}; params={n_par}; "
                  f"best_epoch={info.get('best_epoch', '-')}; train_sec={info.get('train_sec', 0)}; "
                  f"device={self.device.type}; data={dv}; data_fp={self.prov['data_fp']}")
+        # ---- dự đoán trên VAL của cùng mô hình (để chọn ngưỡng / ensemble mà không dùng test) ----
+        meta_va = ws_va.meta()
+        yv_true = ws_va.y_true_ug()
+        yv_pred = inverse_pm25(predict_z(model, fw_va, self.device), meta_va["station_id"].to_numpy(), P.params, "hcm")
+        preds_va = wide_to_long(meta_va, yv_true, yv_pred, HORIZONS, model=spec.model_name, config=run_id)
+        val_mae = {}
+        for h in HORIZONS:
+            ok = ~np.isnan(yv_true[:, h - 1])
+            val_mae[f"val_MAE_h{h}"] = float(np.abs(yv_pred[ok, h - 1] - yv_true[ok, h - 1]).mean())
         rows = results_rows(preds, member=MEMBER, model=spec.model_name, strategy=spec.strategy,
                             ablation=spec.ablation, train_frac=spec.train_frac, L=spec.L, seed=spec.seed,
                             eval_set=spec.eval_set, run_id=run_id, notes=notes)
@@ -260,6 +290,8 @@ class Runner:
             with file_lock(results_file(self.cfg, "rnn")):
                 append_results(rows, results_file(self.cfg, "rnn"))
             save_predictions(preds, path_of(self.cfg, "preds_dir"), run_id, spec.eval_set)
+            save_predictions(preds_va, path_of(self.cfg, "preds_dir"), run_id,
+                             "val" if spec.fold is None else f"{spec.eval_set}_val")
             # Thêm bản ĐỦ 24 tầm (đề xuất G0-07/G2_plan) để tính "TB tầm 1..24" so với bài [2]
             full = wide_to_long(meta, y_true, y_pred, range(1, ws_te.H + 1), model=spec.model_name, config=run_id)
             save_predictions(full, path_of(self.cfg, "preds_dir"), run_id, f"{spec.eval_set}_h24")
@@ -277,7 +309,7 @@ class Runner:
                "gpu": torch.cuda.get_device_name(0) if self.device.type == "cuda" else "",
                **{f"MAE_h{h}": allrow.loc[h, "MAE"] for h in HORIZONS},
                **{f"RMSE_h{h}": allrow.loc[h, "RMSE"] for h in HORIZONS},
-               **avg24(y_true, y_pred)}
+               **avg24(y_true, y_pred), **val_mae}
         if spec.max_epochs is None:
             with file_lock(RUNS_LOG):
                 old = pd.read_csv(RUNS_LOG) if RUNS_LOG.exists() else pd.DataFrame()

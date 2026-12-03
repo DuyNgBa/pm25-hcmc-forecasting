@@ -13,12 +13,15 @@ residual: true               # ŷ(t+k) = y(t) + Δk (xem src/models/rnn.py). v1 
 target_mask: real
 
 defaults:
-  L: 48              # số giờ lịch sử (24 / 48 / 72)
+  L: 48              # số giờ lịch sử (12 / 24 / 48)
   hidden: 64
   layers: 2
   dropout: 0.1
   lr: 0.001
   batch_size: 256
+  weight_decay: 1.0e-5   # AdamW; từ 03/12/2026 là siêu tham số (HPO tìm), trước đó cố định 1e-5
+  loss: mse_log          # mse_log = MSE trên log1p chuẩn hoá (cũ) | huber_ug = Huber trên µg/m³ (rnn_pilot chọn)
+  station_emb: 0         # 0 = không | 4 = embedding trạm 4 chiều nối trước lớp head (rnn_pilot chọn)
 
 # best hiện tại: tối ưu ngày 22/11/2026 trên data v0.9-dev + khí tượng best_match (KẾT QUẢ THỬ NGHIỆM, không ghi data_fp).
 # rnn_experiments sẽ từ chối dùng bộ này với dữ liệu mới -> chạy lại hpo_rnn (notebook Kaggle) để ghi bộ mới kèm data_fp.
@@ -73,7 +76,9 @@ pretrain:                    # tiền huấn luyện trên Bắc Kinh (S1, S2): 
   tf_ratio: 0.5
 
 finetune:
-  lr_mult: 0.3               # S2: learning rate fine-tune = lr × 0.3 (tránh phá kiến thức pretrain)
+  lr_mult: 0.3               # S2_full: learning rate fine-tune = lr × 0.3 (tránh phá kiến thức pretrain)
+  head_lr_mult: 1.0          # S2_head: chỉ train lớp cuối nên dùng lr gốc (× 0.3 làm LSTM chưa hội tụ sau 60 epoch)
+  head_max_epochs: 100       # S2_head: tối đa 100 epoch (vẫn early stopping theo patience)
 
 s3:                          # train chung 2 thành phố có kênh is_hcm
   hcm_share: 0.5             # mỗi epoch: 50% mẫu TP.HCM, 50% Bắc Kinh (lấy mẫu lại có trọng số)
@@ -84,10 +89,18 @@ hpo:                         # G2-33: ngân sách chung của nhóm = 30 lần t
   n_trials: 30
   max_epochs: 40
   patience: 6
-  space:
-    L: [24, 48, 72]
+  space:                     # mở rộng 03/12/2026: L = 24 tốt nhất nằm ở mép dưới; (c) overfit -> thêm weight_decay
+    L: [12, 24, 48]
     hidden: [32, 64, 128]
     layers: [1, 2, 3]
-    dropout: [0.0, 0.4]
+    dropout: [0.0, 0.5]
     lr: [0.0003, 0.003]
     batch_size: [128, 256, 512]
+    weight_decay: [1.0e-6, 1.0e-3]   # log
+  fixed:                     # không tìm bằng Optuna; do `python -m src.models.rnn_pilot --apply` ghi (chọn trên val)
+    lstm:
+      loss: mse_log
+      station_emb: 0
+    gru:
+      loss: mse_log
+      station_emb: 0

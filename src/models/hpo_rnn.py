@@ -7,7 +7,9 @@
 Thiết lập tối ưu: ablation (c) (PM2.5 + Open-Meteo + thời gian), chiến lược S0, seed 42, chỉ train TP.HCM.
 Mục tiêu: MAE (µg/m³) trên VAL, trung bình 24 tầm, chỉ trên giờ đo thật, tập gốc t chung (L_ref = 72) nên
 mọi L được chấm trên cùng tập giờ. Tập TEST KHÔNG được dùng ở bước này.
-Không gian tìm: configs/rnn.yaml -> hpo.space (L, hidden, layers, dropout, lr, batch_size).
+Không gian tìm: configs/rnn.yaml -> hpo.space (L, hidden, layers, dropout, lr, batch_size, weight_decay).
+Cố định (không tìm): hpo.fixed.<cell> (loss, station_emb) do `python -m src.models.rnn_pilot --apply` chọn trên val;
+được ghi kèm vào best.<cell>.
 Lịch sử từng lần thử: results/hpo/rnn_<cell>__<data_fp>_trials.csv (bản mới nhất chép ra rnn_<cell>_trials.csv).
 Optuna lưu vào results/hpo/rnn_<cell>__<data_fp>__<hpo_fp>.db: chạy lại sẽ tiếp tục, nhưng CHỈ với cùng dữ liệu
 (data_fp, xem src/models/provenance.py) và cùng mục hpo. Dữ liệu đổi -> nghiên cứu mới, không nối lần thử cũ.
@@ -44,10 +46,11 @@ OUT = ROOT / "results" / "hpo"
 def val_mae(runner: Runner, spec: Spec, max_epochs: int, patience: int) -> tuple[float, dict]:
     P, ws_tr = runner.windows(spec, "hcm", "train")
     _, ws_va = runner.windows(spec, "hcm", "val")
-    fw_tr, fw_va = runner.fw([ws_tr]), runner.fw([ws_va])     # nhãn train/early stopping theo target_mask
+    fw_tr, fw_va = runner.fw([ws_tr], params=[P.params]), runner.fw([ws_va], params=[P.params])  # nhãn theo target_mask
     model = runner.new_model(spec, fw_tr.n_features)
     tc = TrainConfig(lr=spec.hp["lr"], batch_size=int(spec.hp["batch_size"]), max_epochs=max_epochs,
-                     patience=patience, verbose=False)
+                     patience=patience, verbose=False, weight_decay=float(spec.hp.get("weight_decay", 1e-5)),
+                     loss=str(spec.hp.get("loss", "mse_log")))
     info = fit(model, fw_tr, fw_va, tc, runner.device, None, seed=spec.seed)
     z = predict_z(model, fw_va, runner.device)
     y_pred = inverse_pm25(z, ws_va.meta()["station_id"].to_numpy(), P.params, "hcm")
@@ -99,6 +102,8 @@ def main():
     print(f"HPO {a.cell}: thiết bị {runner.device}; data_version={runner.cfg['data_version']}; data_fp={fp}; "
           f"hpo_fp={hfp}; target_mask={runner.target}; worker {wk}/{wn}")
     study = open_study(OUT / f"{tag}__{hfp}.db", f"{tag}__{hfp}", seed=42 + wk)
+    fixed = dict((H.get("fixed") or {}).get(a.cell) or {})
+    print(f"Cố định cho {a.cell} (hpo.fixed): {fixed or 'không'}")
 
     def objective(trial: optuna.Trial) -> float:
         hp = {"L": trial.suggest_categorical("L", sp["L"]),
@@ -107,6 +112,9 @@ def main():
               "dropout": trial.suggest_float("dropout", *sp["dropout"]),
               "lr": trial.suggest_float("lr", *sp["lr"], log=True),
               "batch_size": trial.suggest_categorical("batch_size", sp["batch_size"])}
+        if "weight_decay" in sp:
+            hp["weight_decay"] = trial.suggest_float("weight_decay", *sp["weight_decay"], log=True)
+        hp.update(fixed)
         trial.set_user_attr("worker", wk)
         mae, info = val_mae(runner, Spec(cell=a.cell, hp=hp), H["max_epochs"], H["patience"])
         trial.set_user_attr("best_epoch", info["best_epoch"])
@@ -133,6 +141,9 @@ def main():
     best = dict(study.best_params)
     best["dropout"] = round(best["dropout"], 3)
     best["lr"] = float(f"{best['lr']:.2e}")
+    if "weight_decay" in best:
+        best["weight_decay"] = float(f"{best['weight_decay']:.2e}")
+    best.update(fixed)
     path = ROOT / "configs" / "rnn.yaml"
     with file_lock(path):
         _write_best(path, a.cell, best, study, {"data_version": runner.cfg["data_version"], "data_fp": fp,
