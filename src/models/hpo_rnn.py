@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import time
+from pathlib import Path
 
 import numpy as np
 import optuna
@@ -55,6 +56,26 @@ def val_mae(runner: Runner, spec: Spec, max_epochs: int, patience: int) -> tuple
     return float(np.abs(y_pred - y_true)[ok].mean()), info
 
 
+def open_study(db: Path, name: str, seed: int) -> optuna.Study:
+    """Mở (hoặc tạo) nghiên cứu Optuna trong file SQLite dùng chung giữa các worker.
+
+    Tạo bảng (trong RDBStorage) và tạo nghiên cứu không an toàn khi 2 tiến trình làm cùng lúc
+    ("table studies already exists"), nên làm tuần tự dưới khoá file; sau đó các worker ghi lần thử song song.
+    """
+    with file_lock(db):
+        for attempt in range(5):
+            try:
+                storage = optuna.storages.RDBStorage(f"sqlite:///{db.as_posix()}",
+                                                     engine_kwargs={"connect_args": {"timeout": 120}})
+                return optuna.create_study(study_name=name, direction="minimize", storage=storage,
+                                           load_if_exists=True, sampler=optuna.samplers.TPESampler(seed=seed))
+            except Exception as e:      # phòng khi sqlite báo "database is locked"
+                if attempt == 4:
+                    raise
+                print(f"Mở nghiên cứu Optuna lỗi ({type(e).__name__}: {e}), thử lại sau 3s", flush=True)
+                time.sleep(3)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cell", required=True, choices=["lstm", "gru"])
@@ -77,18 +98,7 @@ def main():
     tag = f"rnn_{a.cell}__{fp}"
     print(f"HPO {a.cell}: thiết bị {runner.device}; data_version={runner.cfg['data_version']}; data_fp={fp}; "
           f"hpo_fp={hfp}; target_mask={runner.target}; worker {wk}/{wn}")
-    storage = optuna.storages.RDBStorage(f"sqlite:///{(OUT / f'{tag}__{hfp}.db').as_posix()}",
-                                         engine_kwargs={"connect_args": {"timeout": 120}})
-    for attempt in range(5):           # 2 worker cùng tạo nghiên cứu một lúc: worker sau thử lại rồi nạp
-        try:
-            study = optuna.create_study(study_name=f"{tag}__{hfp}", direction="minimize", storage=storage,
-                                        load_if_exists=True, sampler=optuna.samplers.TPESampler(seed=42 + wk))
-            break
-        except Exception as e:          # DuplicatedStudyError / sqlite "database is locked"
-            if attempt == 4:
-                raise
-            print(f"[worker {wk}] tạo nghiên cứu lỗi ({type(e).__name__}), thử lại sau 5s", flush=True)
-            time.sleep(5 + 3 * wk)
+    study = open_study(OUT / f"{tag}__{hfp}.db", f"{tag}__{hfp}", seed=42 + wk)
 
     def objective(trial: optuna.Trial) -> float:
         hp = {"L": trial.suggest_categorical("L", sp["L"]),

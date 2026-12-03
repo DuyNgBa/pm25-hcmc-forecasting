@@ -17,9 +17,8 @@ Hai tài khoản **chạy cùng lúc**, không cần chờ nhau. Ước tính m�
 
 ## 1. Chuẩn bị (mỗi tài khoản, một lần)
 
-1. **Token GitHub chỉ đọc** (dùng chung cho 2 tài khoản được): GitHub → *Settings → Developer settings → Fine-grained tokens → Generate*. Chọn *Only select repositories* → `DuyNgBa/pm25-hcmc-forecasting`, *Contents: Read-only*, hạn 7–30 ngày. Nếu không chọn được repo, nhờ Duy duyệt token.
+1. **Không cần GitHub token**: repo `DuyNgBa/pm25-hcmc-forecasting` là public, notebook tự `git clone` nhánh `Tridao` qua HTTPS.
 2. **Kaggle:** *Create → New Notebook → File → Import notebook* → chọn file `.ipynb` trên.
-   - *Add-ons → Secrets* → `GITHUB_TOKEN` → bật cho notebook.
    - *Settings → Accelerator: **GPU T4 x2***; *Internet: On* (cần xác minh số điện thoại).
 3. Sửa ô 1: `CELL = 'lstm'` (tài khoản A) hoặc `'gru'` (tài khoản B).
 
@@ -27,7 +26,7 @@ Hai tài khoản **chạy cùng lúc**, không cần chờ nhau. Ước tính m�
 
 *Save Version → **Save & Run All (Commit)*** để chạy nền, có thể tắt trình duyệt. Notebook **dừng ngay** nếu:
 - không có GPU (chỉ có 1 GPU thì vẫn chạy nhưng lâu gấp đôi);
-- thiếu token, sai nhánh, hoặc nhánh thiếu `data/DATA_LOCK.json` / `src/models/rnn_merge.py`;
+- clone GitHub lỗi (Internet tắt, repo chuyển private) mà không có repo trong *Add Input*, sai nhánh, hoặc nhánh thiếu `data/DATA_LOCK.json` / `src/models/rnn_merge.py`;
 - dữ liệu dựng trên Kaggle **khác bản khoá** `data/DATA_LOCK.json`;
 - bất kỳ lệnh dựng dữ liệu, test, HPO hay thí nghiệm nào lỗi (log ở `logs/`);
 - `best` sau HPO không gắn đúng `data_fp` hoặc chưa đủ 30 lần thử.
