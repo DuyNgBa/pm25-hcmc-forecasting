@@ -173,7 +173,7 @@ def try_data_provenance(cfg: dict | None = None) -> dict | None:
         return None
 
 
-TRAIN_SECTIONS = ("residual", "train", "pretrain", "finetune", "s3")
+TRAIN_SECTIONS = ("residual", "target_mask", "train", "pretrain", "finetune", "s3")
 
 
 def train_fingerprint(rcfg: dict) -> str:
@@ -182,7 +182,10 @@ def train_fingerprint(rcfg: dict) -> str:
 
 
 def hpo_fingerprint(rcfg: dict) -> str:
-    return short_hash({"hpo": rcfg.get("hpo"), "residual": rcfg.get("residual")})
+    d = {"hpo": rcfg.get("hpo"), "residual": rcfg.get("residual")}
+    if rcfg.get("target_mask", "all") != "all":      # giữ nguyên dấu vân tay cũ khi target_mask = all
+        d["target_mask"] = rcfg["target_mask"]
+    return short_hash(d)
 
 
 def code_revision() -> str:

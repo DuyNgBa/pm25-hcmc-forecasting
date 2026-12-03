@@ -32,7 +32,15 @@ class FastWindows:
                  (dùng cho S3: kênh is_hcm = 1 với TP.HCM, 0 với Bắc Kinh).
     """
 
-    def __init__(self, wsets: Sequence[WindowSet], extra_const: Sequence[float] | None = None):
+    def __init__(self, wsets: Sequence[WindowSet], extra_const: Sequence[float] | None = None,
+                 target: str = "all"):
+        """target: "all"  = mục tiêu là mọi giờ có PM2.5, gồm cả giờ NỘI SUY (cách cũ);
+                   "real" = chỉ giờ ĐO THẬT (is_imputed == 0). Chính sách TV2 từ 03/12/2026 (configs/rnn.yaml ->
+                   target_mask): loss train, early stopping và HPO dùng cùng loại nhãn với lúc đánh giá.
+        Chỉ đổi MỤC TIÊU (y, mask). Đầu vào x giữ nguyên (giờ nội suy ở quá khứ <= t vẫn là đặc trưng)."""
+        if target not in ("all", "real"):
+            raise ValueError(f"target phải là 'all' hoặc 'real', nhận {target!r}")
+        self.target = target
         if not wsets:
             raise ValueError("cần ít nhất 1 WindowSet")
         L, H = wsets[0].L, wsets[0].H
@@ -52,7 +60,10 @@ class FastWindows:
                 if extra_const is not None:
                     X = np.concatenate([X, np.full((len(X), 1), extra_const[k], np.float32)], axis=1)
                 Xs.append(X.astype(np.float32))
-                Ys.append(s["y_z"].astype(np.float32))
+                yz = s["y_z"].astype(np.float32)
+                if target == "real":                 # giờ nội suy -> NaN -> mask = False (không vào loss)
+                    yz = np.where(s["y_real"], yz, np.float32(np.nan)).astype(np.float32)
+                Ys.append(yz)
                 if has_fut:
                     Fs.append(s["F"].astype(np.float32))
                 starts.append(off)

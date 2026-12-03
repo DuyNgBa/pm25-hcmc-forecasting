@@ -97,7 +97,8 @@ Lý do chọn: ở lượt chạy thử đầu tiên (v1, không residual), mô 
 ### 2.4. Hàm mất mát, mask và vòng huấn luyện (G2-28)
 
 - **Loss:** MSE trong không gian z, **chỉ tính trên các mục tiêu có giá trị** (mask = mục tiêu không thiếu). Cửa sổ được giữ khi trong 24 giờ tới có **ít nhất 1 giờ đo thật**; các giờ mục tiêu thiếu không đóng góp vào loss.
-  - ⚠️ Mask khi **train** coi giờ **nội suy** (khoảng trống ≤ 3 giờ, nội suy tuyến tính hai phía) là có giá trị (0,45% mục tiêu train), còn khi **đánh giá** chỉ dùng giờ đo thật. Gốc t có PM2.5 nội suy (khoảng 0,5%) làm đầu vào chứa giá trị của 1–3 giờ sau. Đây là chính sách chung hiện tại của module cửa sổ, đang chờ nhóm chốt (mục 3, câu hỏi mở 2).
+  - **Nhãn chỉ đo thật** (`configs/rnn.yaml` → `target_mask: real`, chốt 03/12/2026): giờ PM2.5 **nội suy** (khoảng trống ≤ 3 giờ, nội suy tuyến tính hai phía) **không** được dùng làm mục tiêu khi train, early stopping và HPO, giống nhãn khi đánh giá. Trên `data-v1.0` điều này bỏ 0,41% mục tiêu train và 0,19% mục tiêu val. Số cửa sổ không đổi, nên tập đánh giá vẫn trùng với persistence, LightGBM và PatchTST. Giờ nội suy ở quá khứ (≤ t) vẫn được dùng làm **đầu vào**.
+  - Hạn chế còn lại, chung cho **mọi** mô hình của nhóm (kể cả persistence): khi PM2.5 tại gốc t là giá trị nội suy (0,5% gốc test), đầu vào chứa thông tin của giá trị đo ở t+1..t+3. Ảnh hưởng tới MAE persistence ≤ 0,015 µg/m³. Không sửa ở module chung vì `data-v1.0` đã khoá và các thành viên khác đã chạy xong trên tập gốc t này.
 - **Tối ưu:** AdamW (weight decay 1e-5), learning rate và batch size do HPO chọn, cắt gradient ở chuẩn 1,0. Learning rate giảm một nửa khi loss val không giảm trong 3 epoch.
 - **Early stopping:** sau mỗi epoch, tính cùng loss có mask trên **val** (tập gốc t chung). Dừng khi val không cải thiện quá 1e-4 trong **8 epoch** liên tiếp (tối đa 60 epoch), rồi **nạp lại trọng số của epoch tốt nhất**. Checkpoint tốt nhất được lưu ở `checkpoints/rnn/`.
 - **Seed:** 42, 43, 44 cho các cấu hình chính. Seed cố định cả Python, NumPy, PyTorch và bật chế độ cuDNN tất định; trên GPU vẫn có thể lệch rất nhỏ giữa các lần chạy.
@@ -140,23 +141,27 @@ Chỉ áp dụng cho dự báo trực tiếp, ablation (c). Cả hai thành ph�
 
 ## 3. Đề xuất, quy ước chung và lựa chọn riêng của TV2
 
-| Nội dung | Đề xuất (PDF v1) | Quy ước chung trong code chung (TV3 + recheck của nhóm trưởng) | Lựa chọn của TV2 (chưa có biên bản chốt G2-01) |
+| Nội dung | Đề xuất (PDF v1) | Quy ước chung trong code chung (TV3 + recheck của nhóm trưởng) | Lựa chọn của TV2 (chốt 03/12/2026) |
 |---|---|---|---|
 | Chia dữ liệu | train 23/02–31/12/2021, val 01–02/2022, test 03–06/2022 + rolling-origin | Như đề xuất; test kết thúc 21/06/2022; 4 fold cụ thể (`configs/data.yaml`) | – |
 | Cửa sổ | L = 24, thử thêm 48 và 72 | L ∈ {24, 48, 72}, H = 24; tập đánh giá chung theo L = 72 | Chọn L bằng HPO trong {24, 48, 72} |
 | Đầu ra DL | Dự báo cả chuỗi 1–24 giờ cùng lúc | Báo cáo t+1, t+6, t+24 | Lưu thêm đủ 24 tầm (`*_h24.parquet`) để so với bài [2] |
 | Chuẩn hoá | Fit trên train | log1p + z-score theo trạm; khí tượng theo thành phố | – |
 | Khí tượng | Open-Meteo dùng chung 2 thành phố | `models=era5_seamless` (recheck 22/11/2026) | – |
-| Ngân sách HPO | "Ví dụ 30 lần thử trên val" | – | 30 lần thử Optuna TPE seed 42, mục tiêu MAE val TB 24 tầm, tối ưu trên (c), dùng lại cho a/b/d và Seq2Seq |
-| Seed | – | `seed = 42` | 3 seed (42/43/44) cho RQ1, RQ2, Seq2Seq; **1 seed** cho rolling-origin, RQ3, đường cong dữ liệu, G2-48 |
+| Ngân sách HPO | "Ví dụ 30 lần thử trên val" | 30 lần thử trên val (PatchTST cũng vậy) | 30 lần thử Optuna TPE cho mỗi cell, mục tiêu MAE val TB 24 tầm, tối ưu trên (c), dùng lại cho a/b/d, Seq2Seq, rolling, RQ3. Chạy 2 worker song song trên 2 GPU (sampler seed 42 và 43, mỗi worker 15 lần thử) |
+| Seed | – | `seed = 42`; mô hình học sâu thêm 43, 44 (README) | **3 seed (42/43/44) cho mọi nhóm** (RQ1, rolling-origin, RQ2, Seq2Seq, RQ3, đường cong dữ liệu, G2-48), giống PatchTST (TV3) và LightGBM (TV1) |
+| Nhãn khi train | – | Nhãn đánh giá chỉ dùng giờ đo thật (README) | Loss train, early stopping, HPO cũng chỉ dùng giờ đo thật (`target_mask: real`) |
+| Đường cong dữ liệu (G2-45) | 100/50/25% | – | S0, S2_full, S2_head, S3 × 50%, 25% (100% lấy từ RQ1/RQ3), giống PatchTST |
 | Thiết lập chính | – | – | Ablation (c), S0 |
 | Kiến trúc | LSTM, GRU; so seq2seq với dự báo trực tiếp | – | Kết nối phần dư cho mọi mô hình RNN |
 | RQ3 | S0–S3; fine-tune toàn bộ hoặc chỉ lớp cuối; 100/50/25% | – | Pretrain 15 epoch; fine-tune lr × 0,3; S3 cân bằng 50/50 |
 | Dữ liệu cuối | – | `data-v1.0` (G1-66) | Mọi số trong báo cáo lấy từ lần chạy GPU trên `data-v1.0` |
 
-**Câu hỏi mở cần nhóm/Trí quyết trước lần chạy chính thức:**
-1. Chốt các mục ở cột "Lựa chọn của TV2" (họp G2-01), đặc biệt là số seed cho rolling-origin và RQ3. Nếu chạy 1 seed thì không đủ để kết luận về các chênh lệch nhỏ.
-2. Xử lý PM2.5 **nội suy** (đề xuất riêng: `đồ án/de_xuat_chinh_sach_noi_suy.md`). Hiện loss train và early stopping tính cả nhãn nội suy (0,45% mục tiêu train). Ngoài ra, khi PM2.5 tại gốc t là nội suy (0,5% gốc test), đầu vào chứa giá trị đo thật ở t+1..t+3, áp dụng cho mọi mô hình kể cả persistence. Đề xuất phương án B: nhãn train/early stopping/HPO chỉ dùng đo thật, và bỏ gốc t nội suy ở module chung. Chờ nhóm chốt trước `data-v1.0`.
+**Các lựa chọn đã chốt ngày 03/12/2026 (trước lần chạy chính thức):**
+1. **Seed:** 3 seed cho mọi nhóm thí nghiệm (66 lần chạy mỗi cell, 132 tổng cộng), để so ± độ lệch chuẩn được với PatchTST và LightGBM, vốn đều chạy 3 seed ở mọi thiết lập.
+2. **PM2.5 nội suy:** chọn phương án **C** của bản đề xuất (`đồ án/de_xuat_chinh_sach_noi_suy.md`): RNN chỉ học trên nhãn đo thật, **giữ nguyên** tập gốc t của module chung. Không chọn B (bỏ gốc t nội suy) vì `data-v1.0` đã khoá, baseline và kết quả của TV1/TV3 đã chạy xong trên tập gốc t hiện tại; đổi tập gốc t sẽ làm `n` lệch với cả nhóm. Rò rỉ 0,5% gốc t được ghi là hạn chế chung.
+3. **Thiết lập chính:** ablation (c), S0. HPO 30 lần thử trên (c), dùng lại cho mọi thí nghiệm khác.
+4. **Bản khoá dữ liệu:** `data/DATA_LOCK.json` (`data_fp = 64e5f72caeab`), dựng lại từ code tại tag `data-v1.0`; baseline khớp tuyệt đối bản của TV1.
 
 ## 4. Kết quả (chờ lần chạy chính thức `data-v1.0` trên GPU)
 

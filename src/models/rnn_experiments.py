@@ -139,6 +139,11 @@ class Runner:
         self.train_fp = train_fingerprint(self.rcfg)
         self.data_key = f"{self.cfg['data_version']}|{self.prov['data_fp']}|{self.train_fp}"
         self.code_rev = code_revision()
+        self.target = self.rcfg.get("target_mask", "all")     # "real": loss/early stopping chỉ trên giờ đo thật
+
+    def fw(self, wsets, const=None) -> FastWindows:
+        """FastWindows theo chính sách nhãn của configs/rnn.yaml (target_mask)."""
+        return FastWindows(wsets, const, target=self.target)
 
     # ---------------- dữ liệu ----------------
     def prep(self, city="hcm", fold=None, frac=1.0, neighbors=False):
@@ -173,7 +178,7 @@ class Runner:
         path = CKPT_DIR / f"pretrain_beijing_{base.run_id(self.data_key)}.pt"
         _, ws_tr = self.windows(base, "beijing", "train")
         _, ws_va = self.windows(base, "beijing", "val")
-        fw_tr, fw_va = FastWindows([ws_tr]), FastWindows([ws_va])
+        fw_tr, fw_va = self.fw([ws_tr]), self.fw([ws_va])
         model = self.new_model(base, fw_tr.n_features).to(self.device)
         if path.exists():
             ck = torch.load(path, map_location=self.device)
@@ -190,7 +195,8 @@ class Runner:
         dv = self.cfg["data_version"]
         run_id = spec.run_id(self.data_key)
         if not force and RUNS_LOG.exists():
-            log = pd.read_csv(RUNS_LOG)
+            with file_lock(RUNS_LOG):
+                log = pd.read_csv(RUNS_LOG)
             if ((log["run_id"] == run_id) & (log["eval_set"] == spec.eval_set)).any():
                 print(f"[bỏ qua] {run_id} {spec.eval_set} đã có")
                 return None
@@ -201,20 +207,20 @@ class Runner:
         _, ws_va = self.windows(spec, "hcm", "val")
         _, ws_te = self.windows(spec, "hcm", "test")
         const = [1.0] if spec.strategy == "S3" else None
-        fw_va, fw_te = FastWindows([ws_va], const), FastWindows([ws_te], const)
+        fw_va, fw_te = self.fw([ws_va], const), self.fw([ws_te], const)
         ckpt = CKPT_DIR / f"{run_id}__{spec.eval_set}.pt"
         info, trainable = {}, None
         ft_mult = self.rcfg["finetune"]["lr_mult"]
 
         if spec.strategy == "S0":
-            fw_tr = FastWindows([ws_tr])
+            fw_tr = self.fw([ws_tr])
             model = self.new_model(spec, fw_tr.n_features, fw_tr.fut_dim)
             info = fit(model, fw_tr, fw_va, self.train_config(spec), self.device, ckpt, seed=spec.seed)
         elif spec.strategy in ("S1", "S2_full", "S2_head"):
             model, pre = self.pretrained(spec)
             info = {"pretrain_epochs": pre.get("epochs_run"), "pretrain_sec": pre.get("train_sec")}
             if spec.strategy != "S1":
-                fw_tr = FastWindows([ws_tr])
+                fw_tr = self.fw([ws_tr])
                 model = copy.deepcopy(model)
                 if spec.strategy == "S2_head":          # đóng băng encoder, chỉ train lớp cuối
                     for p in model.encoder.parameters():
@@ -226,7 +232,7 @@ class Runner:
         elif spec.strategy == "S3":
             base = Spec(**{**asdict(spec), "strategy": "pretrain", "ablation": "c", "train_frac": 1.0, "fold": None})
             _, bj_tr = self.windows(base, "beijing", "train")
-            fw_tr = FastWindows([bj_tr, ws_tr], extra_const=[0.0, 1.0])
+            fw_tr = self.fw([bj_tr, ws_tr], const=[0.0, 1.0])
             share = self.rcfg["s3"]["hcm_share"]
             w = balanced_weights(fw_tr, [1 - share, share])
             model = self.new_model(spec, fw_tr.n_features)
@@ -302,24 +308,58 @@ def specs_for(group: str, rcfg: dict, cells=("lstm", "gru")) -> list[Spec]:
         elif group == "rq1":                                       # G2-29, G2-30, G2-32, G2-34
             S += [Spec(cell=cell, hp=hp, seed=s) for s in seeds]
         elif group == "rolling":                                   # G2-35
-            S += [Spec(cell=cell, hp=hp, fold=k) for k in (1, 2, 3, 4)]
+            S += [Spec(cell=cell, hp=hp, fold=k, seed=s) for k in (1, 2, 3, 4) for s in seeds]
         elif group == "rq2":                                       # G2-36..39 (c = kết quả rq1)
             S += [Spec(cell=cell, hp=hp, ablation=ab, seed=s) for ab in ("a", "b", "d") for s in seeds]
         elif group == "seq2seq":                                   # G2-31, G2-47
             S += [Spec(arch="seq2seq", cell=cell, hp=hp, seed=s) for s in seeds]
         elif group == "rq3":                                       # G2-41..44 (S0 = rq1)
-            S += [Spec(cell=cell, hp=hp, strategy=st) for st in ("S1", "S2_full", "S2_head", "S3")]
-        elif group == "curve":                                     # G2-45 (100% = rq1 / rq3)
-            S += [Spec(cell=cell, hp=hp, strategy=st, train_frac=fr) for fr in (0.5, 0.25)
-                  for st in ("S0", "S2_full", "S3")]
+            S += [Spec(cell=cell, hp=hp, strategy=st, seed=s) for s in seeds
+                  for st in ("S1", "S2_full", "S2_head", "S3")]
+        elif group == "curve":                                     # G2-45 (100% = rq1 / rq3), như PatchTST của TV3
+            S += [Spec(cell=cell, hp=hp, strategy=st, train_frac=fr, seed=s) for s in seeds for fr in (0.5, 0.25)
+                  for st in ("S0", "S2_full", "S2_head", "S3")]
         elif group == "oracle":                                    # G2-48
-            S += [Spec(cell=cell, hp=hp, ablation="c_oracle")]
+            S += [Spec(cell=cell, hp=hp, ablation="c_oracle", seed=s) for s in seeds]
         else:
             raise ValueError(group)
     return S
 
 
 GROUPS = ["rq1", "rolling", "rq2", "seq2seq", "rq3", "curve", "oracle"]
+PRETRAIN_STRATEGIES = ("S1", "S2_full", "S2_head")
+
+
+def spec_cost(sp: Spec) -> float:
+    """Ước lượng thời gian tương đối của một lần chạy (chỉ để chia việc cho 2 GPU, không cần chính xác)."""
+    c = 2.0 if sp.arch == "seq2seq" else 1.0
+    if sp.strategy == "S3":
+        c *= 2.5
+    return c * max(sp.train_frac, 0.4)
+
+
+def shard_specs(specs: list, k: int, n: int) -> list:
+    """Phần thứ k (0..n-1) của danh sách thí nghiệm, chia cho n GPU, cân theo spec_cost.
+
+    Các lần chạy dùng CHUNG một checkpoint pretrain Bắc Kinh (cùng arch, cell, seed; S1/S2_full/S2_head, mọi % train)
+    luôn nằm cùng một phần, để hai GPU không pretrain trùng hoặc ghi đè checkpoint của nhau.
+    Kết quả xác định (không ngẫu nhiên): mọi GPU tự tính ra cùng một cách chia.
+    """
+    if n <= 1:
+        return list(specs)
+    units: dict = {}
+    for i, sp in enumerate(specs):
+        key = ("pretrain", sp.arch, sp.cell, sp.seed) if sp.strategy in PRETRAIN_STRATEGIES else ("one", i)
+        u = units.setdefault(key, {"idx": [], "cost": 4.0 if key[0] == "pretrain" else 0.0})
+        u["idx"].append(i)
+        u["cost"] += spec_cost(sp)
+    load, owner = [0.0] * n, {}
+    for u in sorted(units.values(), key=lambda u: (-u["cost"], u["idx"][0])):
+        j = min(range(n), key=lambda j: (load[j], j))
+        load[j] += u["cost"]
+        for i in u["idx"]:
+            owner[i] = j
+    return [sp for i, sp in enumerate(specs) if owner[i] == k]
 
 
 def main():
@@ -329,21 +369,39 @@ def main():
     ap.add_argument("--device", default="auto")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--shard", default=None, metavar="K/N",
+                    help="chỉ chạy phần K (0..N-1) trong N phần: 0/2 cho GPU 0, 1/2 cho GPU 1 (kèm CUDA_VISIBLE_DEVICES)")
+    ap.add_argument("--list", action="store_true", help="chỉ in danh sách lần chạy của phần này (không train)")
     ap.add_argument("--allow-stale-hp", action="store_true",
                     help="cho chạy dù best trong configs/rnn.yaml được tối ưu trên dữ liệu khác (chỉ để chạy thử)")
     a = ap.parse_args()
+    k, n = (int(x) for x in a.shard.split("/")) if a.shard else (0, 1)
+    if not 0 <= k < n:
+        raise SystemExit(f"--shard {a.shard} không hợp lệ")
+    groups = GROUPS if a.group == "all" else [a.group]
+    if a.list:
+        rcfg = load_rnn_config()
+        allspecs = [sp for g in groups for sp in specs_for(g, rcfg, a.cells)]
+        mine = shard_specs(allspecs, k, n)
+        for sp in mine:
+            print(f"{sp.model_name:8s} ab={sp.ablation:8s} {sp.strategy:8s} frac={sp.train_frac:<5} "
+                  f"{sp.eval_set:6s} seed={sp.seed}")
+        print(f"phần {k}/{n}: {len(mine)}/{len(allspecs)} lần chạy, chi phí ước lượng "
+              f"{sum(spec_cost(s) for s in mine):.1f}/{sum(spec_cost(s) for s in allspecs):.1f}")
+        return
     r = Runner(a.device, verbose=not a.quiet)
     print(f"Thiết bị: {r.device}; data_version={r.cfg['data_version']}; data_fp={r.prov['data_fp']} "
-          f"(khí tượng {r.prov['meteo_model']}); train_fp={r.train_fp}; code={r.code_rev}")
+          f"(khí tượng {r.prov['meteo_model']}); train_fp={r.train_fp}; target_mask={r.target}; code={r.code_rev}"
+          + (f"; phần {k}/{n}" if n > 1 else ""))
     if a.group != "smoke":
         errs = [e for c in a.cells if (e := check_best(r.rcfg, c, r.prov["data_fp"], hpo_fingerprint(r.rcfg)))]
         if errs and not a.allow_stale_hp:
             raise SystemExit("Dừng vì siêu tham số không khớp dữ liệu:\n  - " + "\n  - ".join(errs))
         for e in errs:
             print("[CẢNH BÁO] " + e)
-    for g in (GROUPS if a.group == "all" else [a.group]):
-        for spec in specs_for(g, r.rcfg, a.cells):
-            r.run(spec, force=a.force)
+    allspecs = [sp for g in groups for sp in specs_for(g, r.rcfg, a.cells)]
+    for spec in shard_specs(allspecs, k, n):
+        r.run(spec, force=a.force)
 
 
 if __name__ == "__main__":

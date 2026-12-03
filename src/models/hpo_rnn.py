@@ -12,10 +12,19 @@ Lịch sử từng lần thử: results/hpo/rnn_<cell>__<data_fp>_trials.csv (b�
 Optuna lưu vào results/hpo/rnn_<cell>__<data_fp>__<hpo_fp>.db: chạy lại sẽ tiếp tục, nhưng CHỈ với cùng dữ liệu
 (data_fp, xem src/models/provenance.py) và cùng mục hpo. Dữ liệu đổi -> nghiên cứu mới, không nối lần thử cũ.
 Mục best.<cell> ghi kèm data_version, data_fp, hpo_fp để rnn_experiments từ chối dùng best của dữ liệu khác.
+
+Chạy song song trên 2 GPU (Kaggle T4 x2), CÙNG một nghiên cứu Optuna (file .db chung), mỗi worker làm đúng một nửa
+ngân sách (tổng vẫn 30 lần thử):
+    CUDA_VISIBLE_DEVICES=0 python -m src.models.hpo_rnn --cell lstm --worker 0/2 --no-write
+    CUDA_VISIBLE_DEVICES=1 python -m src.models.hpo_rnn --cell lstm --worker 1/2 --no-write
+    python -m src.models.hpo_rnn --cell lstm --finalize        # khi cả 2 xong: ghi best vào configs/rnn.yaml
+Worker k dùng TPESampler(seed = 42 + k) để hai worker không đề xuất trùng nhau; số lần thử của mỗi worker đếm
+theo user_attr "worker", nên chạy lại sau khi bị ngắt chỉ làm nốt phần còn thiếu.
 """
 from __future__ import annotations
 
 import argparse
+import time
 
 import numpy as np
 import optuna
@@ -34,7 +43,7 @@ OUT = ROOT / "results" / "hpo"
 def val_mae(runner: Runner, spec: Spec, max_epochs: int, patience: int) -> tuple[float, dict]:
     P, ws_tr = runner.windows(spec, "hcm", "train")
     _, ws_va = runner.windows(spec, "hcm", "val")
-    fw_tr, fw_va = FastWindows([ws_tr]), FastWindows([ws_va])
+    fw_tr, fw_va = runner.fw([ws_tr]), runner.fw([ws_va])     # nhãn train/early stopping theo target_mask
     model = runner.new_model(spec, fw_tr.n_features)
     tc = TrainConfig(lr=spec.hp["lr"], batch_size=int(spec.hp["batch_size"]), max_epochs=max_epochs,
                      patience=patience, verbose=False)
@@ -51,7 +60,13 @@ def main():
     ap.add_argument("--cell", required=True, choices=["lstm", "gru"])
     ap.add_argument("--trials", type=int, default=None)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--worker", default="0/1", metavar="K/N", help="worker K trong N worker chạy song song")
+    ap.add_argument("--no-write", action="store_true", help="không ghi best vào configs/rnn.yaml (dùng --finalize sau)")
+    ap.add_argument("--finalize", action="store_true", help="không chạy thêm lần thử, chỉ ghi best của nghiên cứu")
     a = ap.parse_args()
+    wk, wn = (int(x) for x in a.worker.split("/"))
+    if not 0 <= wk < wn:
+        raise SystemExit(f"--worker {a.worker} không hợp lệ")
     rcfg = load_rnn_config()
     H = rcfg["hpo"]
     sp = H["space"]
@@ -60,10 +75,20 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     fp, hfp = runner.prov["data_fp"], hpo_fingerprint(rcfg)
     tag = f"rnn_{a.cell}__{fp}"
-    print(f"HPO {a.cell}: thiết bị {runner.device}; data_version={runner.cfg['data_version']}; data_fp={fp}; hpo_fp={hfp}")
-    study = optuna.create_study(study_name=f"{tag}__{hfp}", direction="minimize",
-                                storage=f"sqlite:///{(OUT / f'{tag}__{hfp}.db').as_posix()}", load_if_exists=True,
-                                sampler=optuna.samplers.TPESampler(seed=42))
+    print(f"HPO {a.cell}: thiết bị {runner.device}; data_version={runner.cfg['data_version']}; data_fp={fp}; "
+          f"hpo_fp={hfp}; target_mask={runner.target}; worker {wk}/{wn}")
+    storage = optuna.storages.RDBStorage(f"sqlite:///{(OUT / f'{tag}__{hfp}.db').as_posix()}",
+                                         engine_kwargs={"connect_args": {"timeout": 120}})
+    for attempt in range(5):           # 2 worker cùng tạo nghiên cứu một lúc: worker sau thử lại rồi nạp
+        try:
+            study = optuna.create_study(study_name=f"{tag}__{hfp}", direction="minimize", storage=storage,
+                                        load_if_exists=True, sampler=optuna.samplers.TPESampler(seed=42 + wk))
+            break
+        except Exception as e:          # DuplicatedStudyError / sqlite "database is locked"
+            if attempt == 4:
+                raise
+            print(f"[worker {wk}] tạo nghiên cứu lỗi ({type(e).__name__}), thử lại sau 5s", flush=True)
+            time.sleep(5 + 3 * wk)
 
     def objective(trial: optuna.Trial) -> float:
         hp = {"L": trial.suggest_categorical("L", sp["L"]),
@@ -72,15 +97,24 @@ def main():
               "dropout": trial.suggest_float("dropout", *sp["dropout"]),
               "lr": trial.suggest_float("lr", *sp["lr"], log=True),
               "batch_size": trial.suggest_categorical("batch_size", sp["batch_size"])}
+        trial.set_user_attr("worker", wk)
         mae, info = val_mae(runner, Spec(cell=a.cell, hp=hp), H["max_epochs"], H["patience"])
         trial.set_user_attr("best_epoch", info["best_epoch"])
         trial.set_user_attr("train_sec", info["train_sec"])
         print(f"[{a.cell} trial {trial.number:2d}] val MAE={mae:.3f}  {hp}  ({info['train_sec']}s)", flush=True)
         return mae
 
-    done = len([t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE])
-    if done < n_trials:
-        study.optimize(objective, n_trials=n_trials - done)
+    complete = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+    quota = n_trials // wn + (1 if wk < n_trials % wn else 0)          # 30 lần thử chia đều cho các worker
+    done = len([t for t in complete if t.user_attrs.get("worker", 0) == wk]) if wn > 1 else len(complete)
+    if not a.finalize and done < quota:
+        study.optimize(objective, n_trials=quota - done)
+    if a.no_write:
+        print(f"Worker {wk}/{wn} xong {quota} lần thử. Ghi best bằng: python -m src.models.hpo_rnn --cell {a.cell} --finalize")
+        return
+    complete = [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+    if len(complete) < n_trials:
+        print(f"[CẢNH BÁO] nghiên cứu mới có {len(complete)}/{n_trials} lần thử hoàn tất")
     trials = study.trials_dataframe().assign(data_version=runner.cfg["data_version"], data_fp=fp, hpo_fp=hfp,
                                              device=runner.device.type)
     trials.to_csv(OUT / f"{tag}_trials.csv", index=False)
@@ -102,7 +136,8 @@ def _write_best(path, cell, best, study, prov: dict | None = None):
     cfg = yaml.safe_load(text)
     cfg.setdefault("best", {}) or {}
     cfg["best"] = cfg["best"] or {}
-    cfg["best"][cell] = {**best, "val_MAE": round(study.best_value, 4), "n_trials": len(study.trials), **(prov or {})}
+    n_done = len([t for t in study.trials if t.state.name == "COMPLETE"])
+    cfg["best"][cell] = {**best, "val_MAE": round(study.best_value, 4), "n_trials": n_done, **(prov or {})}
     # chỉ thay khối "best:" để giữ nguyên chú thích của file
     block = yaml.safe_dump({"best": cfg["best"]}, allow_unicode=True, sort_keys=False).rstrip()
     start = text.index("\nbest:") + 1

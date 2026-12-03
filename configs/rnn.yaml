@@ -6,6 +6,12 @@
 # =====================================================================
 residual: true               # ŷ(t+k) = y(t) + Δk (xem src/models/rnn.py). v1 không residual: results/archive/rnn_v1_no_residual/
 
+# Chính sách nhãn PM2.5 nội suy (chốt 03/12/2026, TV2; xem reports/rnn/g2_50_muc_bao_cao_lstm_gru.md):
+#   real = loss train, early stopping và HPO CHỈ dùng mục tiêu ĐO THẬT (is_imputed == 0), giống nhãn đánh giá chung.
+#   all  = cách cũ (tính cả giờ nội suy, ~0,45% mục tiêu train).
+# Tập gốc t KHÔNG đổi (theo module cửa sổ chung của nhóm), nên cột n vẫn bằng persistence / LightGBM / PatchTST.
+target_mask: real
+
 defaults:
   L: 48              # số giờ lịch sử (24 / 48 / 72)
   hidden: 64
@@ -16,6 +22,7 @@ defaults:
 
 # best hiện tại: tối ưu ngày 22/11/2026 trên data v0.9-dev + khí tượng best_match (KẾT QUẢ THỬ NGHIỆM, không ghi data_fp).
 # rnn_experiments sẽ từ chối dùng bộ này với dữ liệu mới -> chạy lại hpo_rnn (notebook Kaggle) để ghi bộ mới kèm data_fp.
+# Chạy 2 tài khoản Kaggle: tài khoản A ghi best.lstm, tài khoản B ghi best.gru; gộp bằng python -m src.models.rnn_merge.
 best:
   lstm:
     L: 48
@@ -36,7 +43,8 @@ best:
     val_MAE: 7.8265
     n_trials: 30
 
-seeds: [42, 43, 44]          # G2-32: 3 seed, báo cáo trung bình ± độ lệch chuẩn
+seeds: [42, 43, 44]          # G2-32: 3 seed cho MỌI nhóm thí nghiệm (rq1, rolling, rq2, seq2seq, rq3, curve, oracle),
+                             # giống PatchTST (TV3) và LightGBM (TV1); báo cáo trung bình ± độ lệch chuẩn
 
 train:                       # huấn luyện trên TP.HCM (S0, fine-tune S2, S3)
   max_epochs: 60
@@ -61,7 +69,8 @@ s3:                          # train chung 2 thành phố có kênh is_hcm
   hcm_share: 0.5             # mỗi epoch: 50% mẫu TP.HCM, 50% Bắc Kinh (lấy mẫu lại có trọng số)
   epoch_factor: 2            # số mẫu mỗi epoch = 2 × số cửa sổ train TP.HCM
 
-hpo:                         # G2-33: ngân sách chung của nhóm = 30 lần thử trên val
+hpo:                         # G2-33: ngân sách chung của nhóm = 30 lần thử trên val, ablation (c), S0, rồi dùng
+                             # lại bộ tốt nhất cho a/b/d, Seq2Seq, rolling, RQ3 (không tối ưu lại)
   n_trials: 30
   max_epochs: 40
   patience: 6
