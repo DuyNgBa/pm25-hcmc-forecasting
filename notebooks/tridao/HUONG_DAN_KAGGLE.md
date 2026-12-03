@@ -1,6 +1,6 @@
 # Hướng dẫn chạy GĐ2 (LSTM/GRU) trên Kaggle – TV2
 
-Notebook: `notebooks/tridao/rnn_colab_kaggle.ipynb`. Dữ liệu `data-v1.0` đã chốt và có bản khoá `data/DATA_LOCK.json`. Nhánh: `Tridao-gd2`.
+Notebook: `notebooks/tridao/rnn_colab_kaggle.ipynb`. Dữ liệu `data-v1.0` đã chốt và có bản khoá `data/DATA_LOCK.json`. Nhánh: `Tridao`.
 
 **Nguyên tắc:** mọi phần nặng (HPO, train, dự đoán) chạy trên **Kaggle GPU T4 x2**, không chạy trên máy local. Máy local chỉ dựng dữ liệu, chạy test, gộp kết quả, kiểm tra và tổng hợp bảng.
 
