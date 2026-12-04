@@ -1,0 +1,14 @@
+{
+  "data_version": "v1.0",
+  "git_tag": "data-v1.0",
+  "meteo_model": "era5_seamless",
+  "raw_fp": "4f1e427bc83a",
+  "hcm_fp": "3906d51f94b7",
+  "beijing_fp": "659a5dc667f9",
+  "data_fp": "64e5f72caeab",
+  "fingerprint_code": "src/models/provenance.py",
+  "note": "Nhóm tạo khi gắn tag (G1-66); không sửa sau đó.",
+  "created": "2026-12-03",
+  "created_by": "Minh Trí (TV2): dựng lại dữ liệu từ code tại tag data-v1.0 (clean_healthyair → meteo_features → merge_meteo → beijing → schema); baseline khớp tuyệt đối results/baselines.csv v1.0 của Duy (G1-67)",
+  "how_to_verify": "python -m src.models.provenance  -> phải in 'So với bản khoá của nhóm: KHỚP'"
+}
